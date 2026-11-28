@@ -1,7 +1,7 @@
 bl_info = {
     "name": "CrystalViz",
     "author": "Erwann Jeanneau",
-    "version": (1, 1, 0),
+    "version": (1, 1, 1),
     "blender": (5, 2, 0),
     "location": "View3D > Sidebar > CrystalViz; File > Import",
     "description": (
@@ -2558,6 +2558,11 @@ def _cell_corner(cell_matrix, fx, fy, fz):
         fx * cell_matrix[axis] + fy * cell_matrix[3 + axis] + fz * cell_matrix[6 + axis]
         for axis in range(3)
     )
+
+
+def _cell_column(cell_matrix, offset):
+    """One orthogonalised cell vector (a, b or c at *offset* 0/3/6) as a Vector."""
+    return Vector(tuple(cell_matrix[offset + axis] for axis in range(3)))
 
 
 def _clear_unit_cell(root):
@@ -7426,12 +7431,14 @@ def _view3d_target(context):
         rv3d = getattr(area.spaces.active, "region_3d", None)
         if rv3d is not None:
             return rv3d, area
-    for candidate in context.screen.areas:
-        if candidate.type != "VIEW_3D":
-            continue
-        rv3d = getattr(candidate.spaces.active, "region_3d", None)
-        if rv3d is not None:
-            return rv3d, candidate
+    screen = getattr(context, "screen", None)
+    if screen is not None:
+        for candidate in screen.areas:
+            if candidate.type != "VIEW_3D":
+                continue
+            rv3d = getattr(candidate.spaces.active, "region_3d", None)
+            if rv3d is not None:
+                return rv3d, candidate
     return None, None
 
 
@@ -7461,10 +7468,17 @@ def _structure_view_center(root):
 
 
 def _axis_parallel(vec, direction, tol=1e-4):
-    """True when *vec* is (anti)parallel to the unit *direction*."""
-    if vec.length == 0.0:
+    """True when *vec* is (anti)parallel to the unit *direction*.
+
+    A (near-)zero vector counts as parallel so a degenerate cell axis is
+    skipped rather than used as a reference.
+    """
+    if vec.length <= 1e-9:
         return True
     return abs(vec.normalized().dot(direction)) > 1.0 - tol
+
+
+_AXIS_OFFSETS = {"A": 0, "B": 3, "C": 6}
 
 
 def _view_reference_axes(cell_matrix, kind, direction):
@@ -7486,27 +7500,25 @@ def _view_reference_axes(cell_matrix, kind, direction):
     Returns None when fewer than two usable axes exist.
     """
 
-    def column(offset):
-        return Vector(tuple(cell_matrix[offset + axis] for axis in range(3)))
-
     layouts = {
         "A": (3, 6),  # b horizontal, c vertical
         "B": (0, 6),  # a horizontal, c vertical
         "C": (0, 3),  # a horizontal, b vertical
     }
     if kind in ("HKL", "PLANE"):
-        for offset, button in ((0, "A"), (3, "B"), (6, "C")):
-            if _axis_parallel(column(offset), direction):
+        columns = {
+            button: _cell_column(cell_matrix, offset) for button, offset in _AXIS_OFFSETS.items()
+        }
+        for button, column in columns.items():
+            if _axis_parallel(column, direction):
                 primary, secondary = layouts[button]
-                return column(primary), column(secondary)
-        usable = [
-            column(offset) for offset in (0, 3, 6) if not _axis_parallel(column(offset), direction)
-        ]
+                return _cell_column(cell_matrix, primary), _cell_column(cell_matrix, secondary)
+        usable = [column for column in columns.values() if not _axis_parallel(column, direction)]
         if len(usable) < 2:
             return None
         return usable[0], usable[1]
     primary, secondary = layouts[kind]
-    return column(primary), column(secondary)
+    return _cell_column(cell_matrix, primary), _cell_column(cell_matrix, secondary)
 
 
 def _view_basis(direction, primary, secondary, fix_sense=False):
@@ -7539,7 +7551,7 @@ def _view_basis(direction, primary, secondary, fix_sense=False):
     return best
 
 
-def _align_view(rv3d, area, basis):
+def _align_view(rv3d, basis):
     """Point the 3D view down a direction with a fixed in-plane roll.
 
     *basis* is the (right, up, backward) camera-axis triple returned by
@@ -7551,8 +7563,6 @@ def _align_view(rv3d, area, basis):
     right, up, backward = basis
     rv3d.view_rotation = Matrix((right, up, backward)).transposed().to_quaternion()
     rv3d.view_perspective = "ORTHO"
-    if area is not None:
-        area.tag_redraw()
 
 
 def _structure_direction(cell_matrix, direction, h_idx, k_idx, l_idx):
@@ -7563,16 +7573,9 @@ def _structure_direction(cell_matrix, direction, h_idx, k_idx, l_idx):
     convention, so [1 0 0] == "along a").  Returns None for a zero vector.
     """
     if direction == "HKL":
-        vector = Vector(
-            (
-                h_idx * cell_matrix[0] + k_idx * cell_matrix[3] + l_idx * cell_matrix[6],
-                h_idx * cell_matrix[1] + k_idx * cell_matrix[4] + l_idx * cell_matrix[7],
-                h_idx * cell_matrix[2] + k_idx * cell_matrix[5] + l_idx * cell_matrix[8],
-            )
-        )
+        vector = Vector(_cell_corner(cell_matrix, h_idx, k_idx, l_idx))
     else:
-        offset = {"A": 0, "B": 3, "C": 6}[direction]
-        vector = Vector(tuple(cell_matrix[offset + axis] for axis in range(3)))
+        vector = _cell_column(cell_matrix, _AXIS_OFFSETS[direction])
     if vector.length <= 1e-9:
         return None
     return vector.normalized()
@@ -7589,12 +7592,9 @@ def _plane_normal(cell_matrix, h_idx, k_idx, l_idx):
     cell.
     """
 
-    def column(offset):
-        return Vector(tuple(cell_matrix[offset + axis] for axis in range(3)))
-
-    a = column(0)
-    b = column(3)
-    c = column(6)
+    a = _cell_column(cell_matrix, 0)
+    b = _cell_column(cell_matrix, 3)
+    c = _cell_column(cell_matrix, 6)
     volume = a.dot(b.cross(c))
     if abs(volume) <= 1e-12:
         return None
@@ -7692,7 +7692,7 @@ class CGN_OT_view_along(Operator):
                 "no conventional in-plane orientation exists.",
             )
             return {"CANCELLED"}
-        _align_view(rv3d, area, basis)
+        _align_view(rv3d, basis)
         center = _structure_view_center(root)
         if center is not None:
             rv3d.view_location = Vector(center)

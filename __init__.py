@@ -1903,6 +1903,100 @@ def _purge_structure_roots(scene=None, keep=None):
     return removed
 
 
+# Every displayed object of a structure hangs on one Empty inside its
+# collection.  The collection's JSON tables stay the source of truth for the
+# atoms (Fill/Grow/Delete re-derive them), while the Empty carries the display
+# transform: moving, rotating or scaling it moves the whole drawing and a
+# rebuild cannot lose the placement.
+_STRUCTURE_ROOT_NAME = "CGN_Structure_Root"
+_STRUCTURE_ROOT_ROLE = "structure_root"
+
+
+def _structure_root_object(root):
+    """The Empty carrying the structure's display transform, or ``None``."""
+    if root is None:
+        return None
+    for obj in root.objects:
+        if obj.get("cgn_role") == _STRUCTURE_ROOT_ROLE:
+            return obj
+    return None
+
+
+def _structure_world_matrix(root):
+    """World matrix applied to every displayed point, or ``None``.
+
+    ``None`` means the structure has no root Empty yet, so its display points
+    are already in world space (the behaviour before the Empty existed).
+    """
+    empty = _structure_root_object(root)
+    if empty is None:
+        return None
+    return empty.matrix_world.copy()
+
+
+def _ensure_structure_root_object(root):
+    """Return the root Empty, creating it and adopting the existing objects.
+
+    Objects created before the Empty existed (a structure imported by an older
+    build) keep their current world position: the parent inverse absorbs the
+    Empty's transform, which is the identity for a freshly created one.
+    """
+    empty = _structure_root_object(root)
+    if empty is None:
+        empty = bpy.data.objects.new(_STRUCTURE_ROOT_NAME, None)
+        empty["cgn_role"] = _STRUCTURE_ROOT_ROLE
+        empty.empty_display_type = "PLAIN_AXES"
+        empty.empty_display_size = 1.0
+        empty.rotation_mode = "XYZ"
+        root.objects.link(empty)
+    parent_inverse = empty.matrix_world.inverted()
+    for obj in root.objects:
+        if obj is empty or obj.parent is not None:
+            continue
+        obj.parent = empty
+        obj.matrix_parent_inverse = parent_inverse
+    return empty
+
+
+def _link_structure_object(root, obj):
+    """Link a structure object into *root* and hang it on the root Empty.
+
+    The identity parent inverse keeps the object's mesh coordinates in the
+    structure's own frame, so the object follows the Empty's transform and a
+    rebuild (Fill/Grow/Delete recreate objects, never the Empty) keeps the
+    placement the user gave the structure.
+    """
+    empty = _ensure_structure_root_object(root)
+    root.objects.link(obj)
+    obj.parent = empty
+    obj.matrix_parent_inverse = Matrix.Identity(4)
+    return obj
+
+
+@persistent
+def _enforce_uniform_structure_scale(_scene=None, _depsgraph=None):
+    """Keep the root Empty's scale uniform: one factor for X, Y and Z.
+
+    The whole structure hangs on that Empty, so a non-uniform scale would
+    squash the atoms instead of resizing the drawing.  The panel exposes a
+    single factor, but the viewport transform tools can still write an
+    axis-constrained scale; snapping it back keeps the invariant whichever way
+    the user scales.
+    """
+    for obj in bpy.data.objects:
+        if obj.get("cgn_role") != _STRUCTURE_ROOT_ROLE:
+            continue
+        scale = obj.scale
+        factor = (scale[0] + scale[1] + scale[2]) / 3.0
+        if (
+            abs(scale[0] - factor) <= 1e-6
+            and abs(scale[1] - factor) <= 1e-6
+            and abs(scale[2] - factor) <= 1e-6
+        ):
+            continue
+        obj.scale = (factor, factor, factor)
+
+
 _LEGACY_STRUCTURE_ERROR = (
     "This structure was imported by an older version of the add-on and has no "
     "site table. Re-import the CIF to grow or rebuild it."
@@ -2400,7 +2494,7 @@ def _make_atom_objects(root, atoms):
         obj["cgn_role"] = "atoms"
         obj["cgn_element"] = element
         obj["cgn_vdw_radius"] = float(element_atoms[0].get("vdw_radius", _DEFAULT_VDW_RADIUS))
-        root.objects.link(obj)
+        _link_structure_object(root, obj)
         if element == "H" and not _show_hydrogens():
             obj.hide_viewport = True
             obj.hide_render = True
@@ -2478,7 +2572,7 @@ def _set_growth_selection_mesh(root, atoms, indices):
         mesh = bpy.data.meshes.new("CGN_GrowthSelection_Points")
         obj = bpy.data.objects.new("CGN_GrowthSelection", mesh)
         obj["cgn_role"] = "growth_selection"
-        root.objects.link(obj)
+        _link_structure_object(root, obj)
         material = _make_material("CGN_GrowthSelection_Material", (1.0, 0.48, 0.02, 1.0))
         _add_geometry_nodes_modifier(
             obj,
@@ -2658,7 +2752,7 @@ def _show_unit_cell(root, cell_matrix, settings=None, repeats=(1, 1, 1)):
     # compare the actual matrix/grid instead of guessing from the vertex count.
     obj["cgn_unit_cell_matrix"] = json.dumps([float(value) for value in cell_matrix])
     obj["cgn_unit_cell_repeats"] = json.dumps([int(value) for value in repeats])
-    root.objects.link(obj)
+    _link_structure_object(root, obj)
 
     modifier = obj.modifiers.new("Geometry Nodes", "NODES")
     modifier.node_group = node_group
@@ -5003,7 +5097,7 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                     obj["cgn_bond_element"] = element
                     obj["cgn_bond_order"] = order
                     obj["cgn_base_radius"] = order_base_radius
-                    root.objects.link(obj)
+                    _link_structure_object(root, obj)
                     if "H" in key and not _show_hydrogens():
                         obj.hide_viewport = True
                         obj.hide_render = True
@@ -5039,7 +5133,7 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                 obj["cgn_pair"] = "|".join(key)
                 obj["cgn_bond_order"] = order
                 obj["cgn_base_radius"] = order_base_radius
-                root.objects.link(obj)
+                _link_structure_object(root, obj)
                 if "H" in key and not _show_hydrogens():
                     obj.hide_viewport = True
                     obj.hide_render = True
@@ -5131,7 +5225,7 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
             )
             obj["cgn_aromatic_base_bond_radius"] = torus_base_bond_radius
             obj["cgn_base_radius"] = torus_bond_radius
-            root.objects.link(obj)
+            _link_structure_object(root, obj)
             material = _make_material(
                 "CGN_Aromatic_Torus_Mat",
                 getattr(
@@ -5382,6 +5476,9 @@ def _import_result(scene, result, cif_path):
     root["cgn_fill_mode"] = "ASU"
     root["cgn_fill_repeats"] = json.dumps([2, 2, 2])
     scene.collection.children.link(root)
+    # The Empty every displayed object hangs on, so the user can move, rotate
+    # and scale the whole structure without a rebuild losing the placement.
+    _ensure_structure_root_object(root)
     old_pairs = [
         (
             pair.element_a,
@@ -6434,10 +6531,14 @@ class _CGN_OT_select_atoms(Operator):
         self._drag_end = None
         self._drag_additive = False
         self._dragging = False
-        self._projection_coords = np.asarray(
-            [(*_display_point(atom["cart"]), 1.0) for atom in self._atoms],
-            dtype=np.float64,
-        ).reshape((-1, 4))
+        matrix = _structure_world_matrix(root)
+        projected = []
+        for atom in self._atoms:
+            point = Vector(_display_point(atom["cart"]))
+            if matrix is not None:
+                point = matrix @ point
+            projected.append((point[0], point[1], point[2], 1.0))
+        self._projection_coords = np.asarray(projected, dtype=np.float64).reshape((-1, 4))
         self._atom_visibility = _visible_atom_mask(self._atoms, root)
         self._projection_cache_key = None
         self._projection_cache = None
@@ -7169,7 +7270,7 @@ def _build_polyhedra_objects(
         obj["cgn_poly_map"] = json.dumps({str(int(center)): [] for center in merged})
         obj["cgn_poly_edge_width"] = float(thickness)
         obj["cgn_poly_prototype"] = prototype.name
-        root.objects.link(obj)
+        _link_structure_object(root, obj)
 
         modifier = obj.modifiers.new("Geometry Nodes", "NODES")
         modifier.node_group = _make_polyhedra_node_group()
@@ -7450,14 +7551,18 @@ def _structure_view_center(root):
         return None
     if not atoms:
         return None
+    matrix = _structure_world_matrix(root)
     minimum = [None, None, None]
     maximum = [None, None, None]
     for atom in atoms:
         cart = atom.get("cart")
         if not cart:
             continue
+        point = _display_point(cart)
+        if matrix is not None:
+            point = matrix @ Vector(point)
         for axis in range(3):
-            value = cart[axis] * _DISPLAY_SCALE
+            value = point[axis]
             if minimum[axis] is None or value < minimum[axis]:
                 minimum[axis] = value
             if maximum[axis] is None or value > maximum[axis]:
@@ -7679,6 +7784,15 @@ class CGN_OT_view_along(Operator):
             )
             return {"CANCELLED"}
         primary, secondary = layout
+        # The projection is defined in the structure's own frame; when the root
+        # Empty has been rotated the viewport must follow it, or "along a" would
+        # point away from the a axis the user sees on screen.
+        root_matrix = _structure_world_matrix(root)
+        if root_matrix is not None:
+            rotation = root_matrix.to_quaternion().to_matrix()
+            direction = (rotation @ direction).normalized()
+            primary = rotation @ primary
+            secondary = rotation @ secondary
         basis = _view_basis(
             direction,
             primary,
@@ -7711,6 +7825,60 @@ class CGN_OT_view_along(Operator):
                 f"{scene.cgn_view_k:g} {scene.cgn_view_l:g}]"
             )
         self.report({"INFO"}, message)
+        return {"FINISHED"}
+
+
+class CGN_OT_add_structure_root(Operator):
+    """Add the Empty that moves, rotates and scales the whole structure"""
+
+    bl_idname = "cgn.add_structure_root"
+    bl_label = "Enable Transform Root"
+
+    @classmethod
+    def poll(cls, context):
+        root = _active_root(context.scene)
+        return root is not None and _structure_root_object(root) is None
+
+    def execute(self, context):
+        root = _active_root(context.scene)
+        if root is None:
+            self.report(
+                {"ERROR"},
+                _no_structure_message(context.scene, "adding a transform root"),
+            )
+            return {"CANCELLED"}
+        empty = _ensure_structure_root_object(root)
+        context.view_layer.update()
+        self.report({"INFO"}, f"The structure now follows '{empty.name}'.")
+        return {"FINISHED"}
+
+
+class CGN_OT_reset_structure_transform(Operator):
+    """Move, rotate and scale the structure back to its imported placement"""
+
+    bl_idname = "cgn.reset_structure_transform"
+    bl_label = "Reset Transform"
+
+    @classmethod
+    def poll(cls, context):
+        return _structure_root_object(_active_root(context.scene)) is not None
+
+    def execute(self, context):
+        root = _active_root(context.scene)
+        empty = _structure_root_object(root)
+        if empty is None:
+            self.report(
+                {"ERROR"},
+                _no_structure_message(context.scene, "resetting the transform"),
+            )
+            return {"CANCELLED"}
+        empty.location = (0.0, 0.0, 0.0)
+        empty.rotation_mode = "XYZ"
+        empty.rotation_euler = (0.0, 0.0, 0.0)
+        empty.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        empty.scale = (1.0, 1.0, 1.0)
+        empty.update_tag(refresh={"OBJECT"})
+        context.view_layer.update()
         return {"FINISHED"}
 
 
@@ -7875,6 +8043,45 @@ class CGN_PT_unit_cell(Panel):
         column.prop(settings, "edge_thickness", text="Edge Thickness")
 
 
+class CGN_PT_transform(Panel):
+    bl_label = "Structure Transform"
+    bl_idname = "CGN_PT_transform"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "CrystalViz"
+    bl_parent_id = "CGN_PT_panel"
+    bl_options = {"DEFAULT_CLOSED"}
+    bl_order = 4
+
+    @classmethod
+    def poll(cls, context):
+        return _active_root(context.scene) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        empty = _structure_root_object(_active_root(scene))
+        if empty is None:
+            layout.label(text="Move, rotate and scale the whole structure.")
+            layout.operator(
+                "cgn.add_structure_root",
+                text="Enable Transform Root",
+                icon="EMPTY_AXIS",
+            )
+            return
+        layout.label(text="Atoms, bonds, unit cell and polyhedra follow:")
+        layout.label(text=empty.name, icon="EMPTY_AXIS")
+        column = layout.column(align=True)
+        column.prop(empty, "location", text="Move")
+        column.prop(empty, "rotation_euler", text="Rotate")
+        layout.prop(scene, "cgn_structure_scale", text="Scale")
+        layout.operator(
+            "cgn.reset_structure_transform",
+            text="Reset Transform",
+            icon="LOOP_BACK",
+        )
+
+
 class CGN_PT_view(Panel):
     bl_label = "View"
     bl_idname = "CGN_PT_view"
@@ -7883,7 +8090,7 @@ class CGN_PT_view(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 4
+    bl_order = 5
 
     @classmethod
     def poll(cls, context):
@@ -7920,7 +8127,7 @@ class CGN_PT_model_style(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 5
+    bl_order = 6
 
     @classmethod
     def poll(cls, context):
@@ -8010,7 +8217,7 @@ class CGN_PT_bond_style(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 6
+    bl_order = 7
 
     @classmethod
     def poll(cls, context):
@@ -8063,7 +8270,7 @@ class CGN_PT_polyhedra(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 7
+    bl_order = 8
 
     @classmethod
     def poll(cls, context):
@@ -8158,7 +8365,7 @@ class CGN_PT_quality(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 8
+    bl_order = 9
 
     @classmethod
     def poll(cls, context):
@@ -8204,6 +8411,22 @@ def _draw_file_import(self, context):
     self.layout.operator("cgn.import_cif", text="CIF (.cif)", icon="IMPORT")
 
 
+def _structure_scale_get(scene):
+    """Uniform scale factor of the active structure's root Empty."""
+    empty = _structure_root_object(_active_root(scene))
+    return float(empty.scale[0]) if empty is not None else 1.0
+
+
+def _structure_scale_set(scene, value):
+    """Scale the whole structure by one factor on X, Y and Z."""
+    empty = _structure_root_object(_active_root(scene))
+    if empty is None:
+        return
+    factor = max(float(value), 1e-4)
+    empty.scale = (factor, factor, factor)
+    empty.update_tag(refresh={"OBJECT"})
+
+
 _CLASSES = (
     CGN_AddonPreferences,
     CGN_ConnectivityPair,
@@ -8225,12 +8448,15 @@ _CLASSES = (
     CGN_OT_create_polyhedra_selected,
     CGN_OT_clear_polyhedra,
     CGN_OT_view_along,
+    CGN_OT_add_structure_root,
+    CGN_OT_reset_structure_transform,
     CGN_MT_fill,
     CGN_MT_viewport,
     CGN_PT_panel,
     CGN_PT_build,
     CGN_PT_connectivity,
     CGN_PT_unit_cell,
+    CGN_PT_transform,
     CGN_PT_view,
     CGN_PT_model_style,
     CGN_PT_bond_style,
@@ -8245,6 +8471,16 @@ def register():
     bpy.types.Scene.cgn_connectivity_pairs = CollectionProperty(type=CGN_ConnectivityPair)
     bpy.types.Scene.cgn_atom_styles = CollectionProperty(type=CGN_AtomStyle)
     bpy.types.Scene.cgn_active_structure = StringProperty(options={"HIDDEN"})
+    bpy.types.Scene.cgn_structure_scale = FloatProperty(
+        name="Scale",
+        description="Uniform scale factor of the whole structure",
+        default=1.0,
+        min=0.001,
+        max=1000.0,
+        precision=3,
+        get=_structure_scale_get,
+        set=_structure_scale_set,
+    )
     bpy.types.Scene.cgn_view_h = FloatProperty(
         name="h",
         description="Miller index h of the projection direction",
@@ -8491,6 +8727,8 @@ def register():
         bpy.app.handlers.render_pre.append(_orient_ortep_for_render)
     if _sync_ortep_view_timer_after_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_sync_ortep_view_timer_after_load)
+    if _enforce_uniform_structure_scale not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(_enforce_uniform_structure_scale)
     _sync_ortep_view_timer()
 
 
@@ -8502,6 +8740,8 @@ def unregister():
         bpy.app.handlers.render_pre.remove(_orient_ortep_for_render)
     if _sync_ortep_view_timer_after_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_sync_ortep_view_timer_after_load)
+    if _enforce_uniform_structure_scale in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.remove(_enforce_uniform_structure_scale)
     bpy.types.TOPBAR_MT_file_import.remove(_draw_file_import)
     bpy.types.VIEW3D_MT_editor_menus.remove(_draw_viewport_menu)
     del bpy.types.Scene.cgn_ortep_ellipse_thickness
@@ -8532,6 +8772,7 @@ def unregister():
     del bpy.types.Scene.cgn_show_hydrogens
     del bpy.types.Scene.cgn_hide_polyhedron_bonds
     del bpy.types.Scene.cgn_active_structure
+    del bpy.types.Scene.cgn_structure_scale
     del bpy.types.Scene.cgn_view_l
     del bpy.types.Scene.cgn_view_k
     del bpy.types.Scene.cgn_view_h

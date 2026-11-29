@@ -70,7 +70,7 @@ for a first run.
 
 ## Current status
 
-`pwsh tests/run_all.ps1` → 64/64 pass.
+`pwsh tests/run_all.ps1` → 65/65 pass.
 
 - `test_chemistry.py` covers the pure-Python perception module (`chemistry.py`,
   standard library only — it also runs under plain `python tests/test_chemistry.py`,
@@ -415,6 +415,18 @@ for a first run.
   general-position-anchor rejection (the false positive that used to swallow
   the Ca.cif solvent region), and both suites share the fixture in
   `tests/_symmetry_disorder_fixture.py`.
+- `test_structure_root.py` pins the structure root Empty: an import creates one
+  `CGN_Structure_Root` Empty in the structure collection and every displayed
+  object hangs on it with an identity parent inverse; translating, rotating and
+  uniformly scaling it moves the atoms, the view centre (`_structure_view_center`)
+  and the polyhedron scaffolds with it, while the polyhedron prototypes stay
+  unparented; the panel's single scale factor writes X = Y = Z (a non-uniform
+  scale is snapped to the mean by `_enforce_uniform_structure_scale`); **Reset
+  Transform** restores the imported placement; a Fill rebuild and a Grow keep
+  the same Empty, its transform and the parenting of the recreated objects; and
+  the View projections follow the Empty's rotation (along **a** stays on the
+  rotated a axis) and re-centre on the transformed structure.
+
 - `test_view_projection.py` pins the View sub-panel's `cgn.view_along`
   operator: it points the 3D viewport down a crystallographic direction and
   snaps it to orthographic projection (always). On `multiple_bonds.cif` the

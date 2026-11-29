@@ -92,9 +92,22 @@ Cell parameters retain CIF standard uncertainties, for example `7.57360(10)`,
 and exact integer angles display without decimal places;
 **Build** holds Fill, Grow, Delete and a **Show Hydrogens** checkbox that hides
 or shows hydrogen atoms together with their bonds; **Connectivity**,
-**Unit Cell**, **View**, **Polyhedra**, **Atom Model & Style** and **About** are collapsed by default.
+**Unit Cell**, **Structure Transform**, **View**, **Polyhedra**, **Atom Model & Style** and **About** are collapsed by default.
 The same build actions are available from the **CrystalViz** menu in the 3D Viewport
 header, and CIF import is also registered under **File > Import**.
+
+The collapsible **Structure Transform** sub-panel (under Unit Cell) places the
+whole drawing. Every displayed object — atoms, bonds, the growth highlight, the
+unit cell and the polyhedra — is parented to one `CGN_Structure_Root` Empty in
+the structure collection, so moving, rotating or scaling that Empty moves the
+entire structure. A later Fill, Grow, Delete or model switch rebuilds the
+objects under the same Empty, so the placement survives. The panel offers
+**Move**, **Rotate** and a single **Scale** factor (X, Y and Z always share it:
+an axis-constrained scale is snapped back to the mean factor), plus **Reset
+Transform** to return to the imported placement. The Empty can also be selected
+in the outliner or the viewport and transformed with the usual G/R/S tools.
+Structures imported by a build that predates the Empty get one the first time
+they are rebuilt, or through **Enable Transform Root**.
 
 The **Atom Model & Style** sub-panel switches the rendering model:
 
@@ -222,6 +235,9 @@ the view so the cell is laid out the conventional way: along **a**, **b** runs
 horizontal and **c** vertical; along **b**, **a** horizontal and **c** vertical;
 along **c**, **a** horizontal and **b** vertical. An arbitrary **[h k l]**
 direction keeps the first two cell axes not parallel to it horizontal/vertical;
+when the structure has been rotated through **Structure Transform**, every
+projection and the re-centring follow that rotation, so **a** still points where
+the rotated a axis is on screen.
 Turning **Show Unit Cell** off hides the grid. Import and every fill display
 atoms only and create no bonds: the previous bond set is dropped because it
 described the old atom set. Bonds return when you grow the structure, create

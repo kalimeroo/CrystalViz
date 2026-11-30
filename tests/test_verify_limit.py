@@ -35,13 +35,16 @@ post_list = crystalviz._extend_cell_boundary_instances(sites, list(cell_instance
 post = len(post_list) // 4
 print(f"diamond CELL pack=1: pre-extension={pre} post-extension={post} (x{post / pre:.2f})")
 
-original_limit = crystalviz._MAX_FILL_ATOMS
+# The guard reads the limit from ``crystalviz.structure.fill`` (imported by
+# value from ``constants``), so the patch must rebind it there, not on the
+# facade or in ``constants``.
+original_limit = crystalviz.structure.fill._MAX_FILL_ATOMS
 try:
     # Limit between pre and post -> only the post-extension check can fire.
     L = (pre + post) // 2
     if not (pre <= L < post):
         L = pre  # fall back; still below post
-    crystalviz._MAX_FILL_ATOMS = L
+    crystalviz.structure.fill._MAX_FILL_ATOMS = L
     print(f"setting _MAX_FILL_ATOMS={L} (pre={pre}, post={post})")
     try:
         result = bpy.ops.cgn.fill_pack(repeat_a=1, repeat_b=1, repeat_c=1)
@@ -58,7 +61,7 @@ try:
     # Structure must be untouched: still the ASU import, not a filled cell.
     print(f"CHECK 2 (no partial fill): {'PASS' if atoms_after != post else 'FAIL'}")
 finally:
-    crystalviz._MAX_FILL_ATOMS = original_limit
+    crystalviz.structure.fill._MAX_FILL_ATOMS = original_limit
 
 # Normal fill with the real limit must still work and match the pre-change count.
 result = bpy.ops.cgn.fill_pack(repeat_a=1, repeat_b=1, repeat_c=1)

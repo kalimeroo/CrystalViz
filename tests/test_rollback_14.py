@@ -65,10 +65,18 @@ def baseline():
     }
 
 
-def one_shot_fail(attr):
-    """Patch ``crystalviz.<attr>`` so the FIRST call succeeds then raises, and
-    all later calls (including the rollback rebuild) run normally."""
-    original = getattr(crystalviz, attr)
+def one_shot_fail(dotted):
+    """Patch ``crystalviz.<module>.<attr>`` so the FIRST call succeeds then
+    raises, and all later calls (including the rollback rebuild) run normally.
+
+    ``dotted`` names the attribute where the operator's first failing call
+    resolves the name: the call happens through a module-level ``from ... import``
+    binding, so the patch must rebind that exact module attribute, not the
+    facade re-export (which the operators never use).
+    """
+    module_path, _, attr = dotted.rpartition(".")
+    module = __import__(module_path, fromlist=[attr])
+    original = getattr(module, attr)
     state = {"fired": False}
 
     def wrapper(*args, **kwargs):
@@ -78,19 +86,20 @@ def one_shot_fail(attr):
             raise RuntimeError("INJECTED mid-rebuild failure")
         return original(*args, **kwargs)
 
-    setattr(crystalviz, attr, wrapper)
-    return lambda: setattr(crystalviz, attr, original)
+    setattr(module, attr, wrapper)
+    return lambda: setattr(module, attr, original)
 
 
 def one_shot_bond_fail():
     """Failure injection for the grow/polyhedra paths (they rebuild bonds)."""
-    return one_shot_fail("_bond_objects")
+    return one_shot_fail("crystalviz.ui.ops._bond_objects")
 
 
 def one_shot_unit_cell_fail():
     """Failure injection for the fill path: fills build no bonds, so the first
-    bond-free rebuild step (``_apply_unit_cell_settings``) is the hook."""
-    return one_shot_fail("_apply_unit_cell_settings")
+    bond-free rebuild step (``_apply_unit_cell_settings`` in the fill module) is
+    the hook."""
+    return one_shot_fail("crystalviz.structure.fill._apply_unit_cell_settings")
 
 
 # ---------------- GROW test ----------------

@@ -14,6 +14,7 @@ import json
 import sys
 
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import _env  # noqa: F401  (gemmi + repo root on sys.path)
@@ -107,10 +108,7 @@ for obj in ag_scaffolds:
     check(
         f"{obj.name}: points are at the image centres",
         all(
-            (
-                obj.data.vertices[offset].co
-                - crystalviz.Vector(crystalviz._display_point(atom["cart"]))
-            ).length
+            (obj.data.vertices[offset].co - Vector(crystalviz._display_point(atom["cart"]))).length
             < 1e-6
             for offset, atom in enumerate(
                 [atom for atom in ag_images if int(atom.get("p1_index", -1)) == p1]
@@ -141,15 +139,15 @@ for obj in ag_scaffolds:
     )
     p1 = int(obj.get("cgn_p1_index", -1))
     centers = [
-        crystalviz.Vector(crystalviz._display_point(atom["cart"]))
+        Vector(crystalviz._display_point(atom["cart"]))
         for atom in ag_images
         if int(atom.get("p1_index", -1)) == p1
     ]
     for center in centers:
         nearby = [
-            (crystalviz.Vector(vertex.co) - center).length
+            (Vector(vertex.co) - center).length
             for vertex in mesh.vertices
-            if (crystalviz.Vector(vertex.co) - center).length < 0.5
+            if (Vector(vertex.co) - center).length < 0.5
         ]
         radius = max(nearby) if nearby else 0.0
         check(

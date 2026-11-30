@@ -70,7 +70,7 @@ for a first run.
 
 ## Current status
 
-`pwsh tests/run_all.ps1` → 65/65 pass.
+`pwsh tests/run_all.ps1` → 66/66 pass.
 
 - `test_chemistry.py` covers the pure-Python perception module (`chemistry.py`,
   standard library only — it also runs under plain `python tests/test_chemistry.py`,
@@ -444,6 +444,17 @@ for a first run.
   exact in both), each
   projection re-centres the viewport on the structure, and zero [0 0 0]
   direction / (0 0 0) plane are rejected without moving the view.
+
+- `test_package_layout.py` (runnable in plain CPython) pins the package split:
+  the facade (`crystalviz/__init__.py`) re-exports the union of the split
+  modules' top-level names with a sorted `__all__`, the runtime-rebound caches
+  (`_STRUCTURE_CACHE`, `_BOND_SPATIAL_CACHE`, `_POLY_SEARCH_CACHE`,
+  `_APPLYING_QUALITY`) and the `_clear_*_cache` helpers are never facade members,
+  `bl_info`/`register`/`unregister` are present, the bpy-free cores
+  (`chemistry.py`, `gemmi_worker.py`) import no `bpy`, each re-exported object
+  keeps its defining module (`__module__`), and every committed `dist/*.zip`
+  ships exactly the package walk + root files + one wheel (byte-for-byte equal
+  to a fresh build from `build_extension.py`).
 
 ## Ordered suites
 

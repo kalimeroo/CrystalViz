@@ -54,8 +54,10 @@ bpy.context.view_layer.update()
 # ------------------------------------------------------------------ debounce
 print("\n=== debounce infrastructure ===")
 calls = {"n": 0}
-original_rebuild = crystalviz._rebuild_bonds
-crystalviz._rebuild_bonds = lambda sc: calls.__setitem__("n", calls["n"] + 1)
+# The bond-style callbacks close over ``bond_style``'s imported
+# ``_rebuild_bonds`` binding, so the coalescing probe must rebind it there.
+original_rebuild = crystalviz.structure.bond_style._rebuild_bonds
+crystalviz.structure.bond_style._rebuild_bonds = lambda sc: calls.__setitem__("n", calls["n"] + 1)
 for _ in range(5):
     crystalviz._update_bond_style(scene, None)
 check(
@@ -71,7 +73,7 @@ check(
 crystalviz._flush_debounce()
 check("flush applies the coalesced callback once", calls["n"] == 1, f"calls={calls['n']}")
 check("pending queue cleared after flush", crystalviz._DEBOUNCE_TIMERS == {})
-crystalviz._rebuild_bonds = original_rebuild
+crystalviz.structure.bond_style._rebuild_bonds = original_rebuild
 
 # A failing callback must not abort the flush of the others.
 ran = {"ok": False}
@@ -209,8 +211,8 @@ bonds_before = {o.as_pointer() for o in root.objects if o.get("cgn_role") == "bo
 check("bonds exist", len(bonds_before) > 0, f"n={len(bonds_before)}")
 
 calls["n"] = 0
-original_rebuild = crystalviz._rebuild_bonds
-crystalviz._rebuild_bonds = lambda sc: calls.__setitem__("n", calls["n"] + 1)
+original_rebuild = crystalviz.structure.bond_style._rebuild_bonds
+crystalviz.structure.bond_style._rebuild_bonds = lambda sc: calls.__setitem__("n", calls["n"] + 1)
 for _ in range(4):
     crystalviz._update_bond_style(scene, None)
 check(
@@ -220,7 +222,7 @@ check(
 )
 crystalviz._flush_debounce()
 check("bond rebuild ran once on flush", calls["n"] == 1, f"calls={calls['n']}")
-crystalviz._rebuild_bonds = original_rebuild
+crystalviz.structure.bond_style._rebuild_bonds = original_rebuild
 
 scene.cgn_bond_spacing = 0.4
 check("bond spacing change is deferred", "bond_style" in crystalviz._DEBOUNCE_TIMERS)

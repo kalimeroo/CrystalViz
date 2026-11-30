@@ -606,7 +606,9 @@ def check_two_color_bond_objects():
         crystalviz._bond_point_key(atom["cart"]): float(atom.get("covalent_radius", 0.0))
         for atom in atoms
     }
-    cache = crystalviz._BOND_SPATIAL_CACHE
+    # ``_BOND_SPATIAL_CACHE`` is rebound by ``structure.bonds`` at build time,
+    # so it is read through the owning module, never the facade.
+    cache = crystalviz.structure.bonds._BOND_SPATIAL_CACHE
     delocalised = crystalviz._chemdraw_delocalised_edges(cache["segments"], radii)
     bonds = []
     for first, second, element_a, element_b in cache["segments"]:

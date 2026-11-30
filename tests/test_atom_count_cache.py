@@ -60,14 +60,16 @@ check(
 )
 
 # ---- draw helper must not parse JSON when scalar present ----
-_orig_loads = crystalviz.json.loads
+# ``_structure_atom_count`` resolves ``json`` from the stdlib module (imported
+# by ``structure.tables``), so the probe patches ``json.loads`` itself.
+_orig_loads = json.loads
 
 
 def _boom(*a, **k):
     raise AssertionError("json.loads was called by _structure_atom_count")
 
 
-crystalviz.json.loads = _boom
+json.loads = _boom
 try:
     n = crystalviz._structure_atom_count(root)
     parse_free = True
@@ -75,7 +77,7 @@ except AssertionError:
     parse_free = False
     n = -1
 finally:
-    crystalviz.json.loads = _orig_loads
+    json.loads = _orig_loads
 check("_structure_atom_count reads scalar without json.loads", parse_free, f"n={n}")
 check("_structure_atom_count value correct", n == real_count(), f"{n} vs {real_count()}")
 

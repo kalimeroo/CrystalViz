@@ -17,11 +17,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 FAILURES = []
 
@@ -55,10 +56,10 @@ class HeadlessMaterial:
 
 # ---- 1. the helper itself ------------------------------------------------
 headless = HeadlessMaterial()
-result = CrystalViz._principled_shader(headless)
+result = crystalviz._principled_shader(headless)
 check("helper returns None for a node-less material", result is None)
 check("helper re-enables nodes on a node-less material", headless.use_nodes is True)
-check("helper tolerates None", CrystalViz._principled_shader(None) is None)
+check("helper tolerates None", crystalviz._principled_shader(None) is None)
 
 
 # ---- 2. a tree without a Principled BSDF node ----------------------------
@@ -77,7 +78,7 @@ check(
     bpy.data.materials["CGN_Mat_C"].node_tree.nodes.get("Principled BSDF") is None,
 )
 try:
-    material = CrystalViz._make_material("CGN_Mat_C", (0.9, 0.1, 0.05, 1.0))
+    material = crystalviz._make_material("CGN_Mat_C", (0.9, 0.1, 0.05, 1.0))
     ok = material is bpy.data.materials["CGN_Mat_C"]
 except Exception as exc:  # noqa: BLE001 - any crash is a failure here
     ok = False
@@ -93,7 +94,7 @@ style = bpy.context.scene.cgn_atom_styles.add()
 style.element = "C"
 style.color = (0.1, 0.8, 0.2, 1.0)
 try:
-    CrystalViz._update_atom_style(style, bpy.context)
+    crystalviz._update_atom_style(style, bpy.context)
     ok = True
 except Exception as exc:  # noqa: BLE001
     ok = False
@@ -103,7 +104,7 @@ check("_update_atom_style survives a tree without Principled BSDF", ok)
 de_principled("CGN_ORTEP_Inner_Faces")
 de_principled("CGN_ORTEP_Ellipse_Lines")
 try:
-    CrystalViz._update_ortep_materials(bpy.context.scene, bpy.context)
+    crystalviz._update_ortep_materials(bpy.context.scene, bpy.context)
     ok = True
 except Exception as exc:  # noqa: BLE001
     ok = False
@@ -117,8 +118,8 @@ for name in ("CGN_Mat_Zz", "CGN_ORTEP_Inner_Faces", "CGN_ORTEP_Ellipse_Lines"):
         bpy.data.materials.remove(existing)
 style.element = "Zz"
 try:
-    CrystalViz._update_atom_style(style, bpy.context)
-    CrystalViz._update_ortep_materials(bpy.context.scene, bpy.context)
+    crystalviz._update_atom_style(style, bpy.context)
+    crystalviz._update_ortep_materials(bpy.context.scene, bpy.context)
     ok = True
 except Exception as exc:  # noqa: BLE001
     ok = False
@@ -136,7 +137,7 @@ carbon = bpy.data.materials.get("CGN_Mat_C")
 check("import created the carbon material", carbon is not None)
 check("imported material has a node tree", carbon is not None and carbon.node_tree is not None)
 if carbon is not None and carbon.node_tree is not None:
-    expected = tuple(round(c, 4) for c in CrystalViz._ELEMENT_COLORS["C"])
+    expected = tuple(round(c, 4) for c in crystalviz._ELEMENT_COLORS["C"])
     check(
         "imported material carries the element colour",
         base_color(carbon) == expected,

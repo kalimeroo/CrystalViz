@@ -15,10 +15,11 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -55,14 +56,14 @@ def neighbours(center, segments, tol=0.02):
 scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-atoms0 = CrystalViz._structure_atoms(root)
-CrystalViz._default_connectivity_pairs(scene, atoms0)
+atoms0 = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms0)
 ag_index = next(i for i, a in enumerate(atoms0) if str(a.get("element", "")).upper() == "AG")
 
 # Build once so every ligand image of that centre is present in the structure.
-built, _ = CrystalViz._build_polyhedra_objects(root, atoms0, [ag_index], scene, clear_existing=True)
-atoms_full = CrystalViz._structure_atoms(root)
-center = Vector(CrystalViz._display_point(atoms_full[ag_index]["cart"]))
+built, _ = crystalviz._build_polyhedra_objects(root, atoms0, [ag_index], scene, clear_existing=True)
+atoms_full = crystalviz._structure_atoms(root)
+center = Vector(crystalviz._display_point(atoms_full[ag_index]["cart"]))
 expected_neighbours = len(neighbours(center, bond_segments(root)))
 print(f"  initial build: built={built} atoms={len(atoms_full)} neighbours={expected_neighbours}")
 check(
@@ -73,18 +74,18 @@ check(
 
 # Remove the polyhedra but keep the (already complete) atom table, then drop
 # every bond: this is the "vertices already displayed, no bonds" situation.
-CrystalViz._clear_polyhedra(root)
+crystalviz._clear_polyhedra(root)
 for obj in list(root.objects):
     if obj.get("cgn_role") == "bonds":
-        CrystalViz._remove_object(obj)
+        crystalviz._remove_object(obj)
 check("bonds were cleared for the test", len(bond_segments(root)) == 0)
 
 # Create from Selected on the same atom: no new atom is needed, but the
 # centre-ligand bonds must come back.
-built, skipped = CrystalViz._build_polyhedra_objects(
+built, skipped = crystalviz._build_polyhedra_objects(
     root, atoms_full, [ag_index], scene, clear_existing=True
 )
-atoms_after = CrystalViz._structure_atoms(root)
+atoms_after = crystalviz._structure_atoms(root)
 after_neighbours = len(neighbours(center, bond_segments(root)))
 print(
     f"  selected build: built={built} skipped={skipped} "
@@ -103,7 +104,7 @@ check(
 )
 check("at least four centre-ligand bonds", after_neighbours >= 4, f"{after_neighbours}")
 
-CrystalViz.unregister()
+crystalviz.unregister()
 check("unregister OK", True)
 print()
 print("TOTAL FAILURES:", len(FAILURES))

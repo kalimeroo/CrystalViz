@@ -15,12 +15,13 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 from mathutils import Vector
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 FAILURES = []
@@ -48,7 +49,7 @@ def identity(matrix, eps=EPS):
 
 def import_cif(name):
     scene = bpy.context.scene
-    CrystalViz._cancel_all_debounce()
+    crystalviz._cancel_all_debounce()
     scene.cgn_model = "BALL_STICK"
     scene.cgn_connectivity_pairs.clear()
     bpy.ops.cgn.import_cif(filepath=os.path.join(CIF, name))
@@ -69,11 +70,11 @@ def view3d():
 
 def local_center(root):
     """Bounding-box centre of the displayed atoms in the structure frame."""
-    atoms = CrystalViz._structure_atoms(root)
+    atoms = crystalviz._structure_atoms(root)
     minimum = [None, None, None]
     maximum = [None, None, None]
     for atom in atoms:
-        point = CrystalViz._display_point(atom["cart"])
+        point = crystalviz._display_point(atom["cart"])
         for axis in range(3):
             if minimum[axis] is None or point[axis] < minimum[axis]:
                 minimum[axis] = point[axis]
@@ -85,7 +86,7 @@ def local_center(root):
 # ---- 1: the Empty exists and every structure object hangs on it -----------
 print("=== import creates the root Empty ===")
 root = import_cif("multiple_bonds.cif")
-empty = CrystalViz._structure_root_object(root)
+empty = crystalviz._structure_root_object(root)
 check("root Empty exists", empty is not None)
 check("root Empty is an Empty", empty is not None and empty.type == "EMPTY", str(empty.type))
 check(
@@ -139,7 +140,7 @@ check(
 
 # ---- 3: the view centre follows the transform -----------------------------
 print("\n=== view centre ===")
-center = CrystalViz._structure_view_center(root)
+center = crystalviz._structure_view_center(root)
 check(
     "the view centre is the transformed local centre",
     close(center, empty.matrix_world @ local_center(root)),
@@ -154,7 +155,7 @@ check(
     "an atom follows the Empty rotation",
     close(atom.matrix_world @ local_point, empty.matrix_world @ local_point),
 )
-center = CrystalViz._structure_view_center(root)
+center = crystalviz._structure_view_center(root)
 check(
     "the view centre is rotated with the structure",
     close(center, empty.matrix_world @ local_center(root)),
@@ -178,7 +179,7 @@ check(
 
 check(
     "the uniform-scale handler is registered",
-    CrystalViz._enforce_uniform_structure_scale in bpy.app.handlers.depsgraph_update_post,
+    crystalviz._enforce_uniform_structure_scale in bpy.app.handlers.depsgraph_update_post,
 )
 empty.scale = (3.0, 1.0, 1.0)
 bpy.context.view_layer.update()
@@ -202,7 +203,7 @@ check("reset clears the rotation", close(empty.rotation_euler, Vector((0.0, 0.0,
 check("reset clears the scale", close(empty.scale, Vector((1.0, 1.0, 1.0))))
 check(
     "the view centre is back to the structure frame",
-    close(CrystalViz._structure_view_center(root), local_center(root)),
+    close(crystalviz._structure_view_center(root), local_center(root)),
 )
 
 # ---- 7: a rebuild keeps the placement -------------------------------------
@@ -210,11 +211,11 @@ print("\n=== rebuild (Fill) keeps the placement ===")
 empty.location = (4.0, -2.0, 0.5)
 empty.rotation_euler = (0.0, 0.0, math.pi / 2.0)
 bpy.context.view_layer.update()
-center_before = Vector(CrystalViz._structure_view_center(root))
+center_before = Vector(crystalviz._structure_view_center(root))
 check("fill finished", bpy.ops.cgn.fill_asu("INVOKE_DEFAULT") == {"FINISHED"})
 bpy.context.view_layer.update()
 root = bpy.data.collections.get(bpy.context.scene.cgn_active_structure)
-empty = CrystalViz._structure_root_object(root)
+empty = crystalviz._structure_root_object(root)
 check("the rebuild keeps the same root Empty", empty is not None)
 check(
     "the rebuild keeps the translation",
@@ -228,8 +229,8 @@ check(
 )
 check(
     "the recreated structure sits where the user put it",
-    close(CrystalViz._structure_view_center(root), center_before),
-    f"{tuple(center_before)} vs {tuple(CrystalViz._structure_view_center(root))}",
+    close(crystalviz._structure_view_center(root), center_before),
+    f"{tuple(center_before)} vs {tuple(crystalviz._structure_view_center(root))}",
 )
 
 # ---- 8: grow appends objects on the same Empty ----------------------------
@@ -239,7 +240,7 @@ count_before = len(structure_objects(root, "atoms"))
 check("grow finished", bpy.ops.cgn.grow_further("INVOKE_DEFAULT", all_atoms=True) == {"FINISHED"})
 bpy.context.view_layer.update()
 root = bpy.data.collections.get(bpy.context.scene.cgn_active_structure)
-empty = CrystalViz._structure_root_object(root)
+empty = crystalviz._structure_root_object(root)
 grown = [obj for obj in root.objects if obj.get("cgn_role") in {"atoms", "bonds"}]
 check("grow produced objects", len(grown) > 0, f"objects={len(grown)}")
 check(
@@ -258,7 +259,7 @@ check(
 # ---- 9: polyhedra follow the Empty, prototypes stay in their own frame ----
 print("\n=== polyhedra ===")
 root = import_cif("Brookite.cif")
-empty = CrystalViz._structure_root_object(root)
+empty = crystalviz._structure_root_object(root)
 scene = bpy.context.scene
 for element_a, element_b, low, high in (("Ti", "O", 0.1, 3.0), ("O", "O", 0.5, 3.0)):
     pair = scene.cgn_connectivity_pairs.add()
@@ -274,7 +275,7 @@ check(
 )
 bpy.context.view_layer.update()
 root = bpy.data.collections.get(bpy.context.scene.cgn_active_structure)
-empty = CrystalViz._structure_root_object(root)
+empty = crystalviz._structure_root_object(root)
 polyhedra = structure_objects(root, "polyhedron")
 prototypes = [obj for obj in root.all_objects if obj.get("cgn_role") == "polyhedron_prototype"]
 check("polyhedra were created", len(polyhedra) > 0, f"polyhedra={len(polyhedra)}")
@@ -300,13 +301,13 @@ if polyhedra:
 # ---- 10: the View projections follow the rotated structure ----------------
 print("\n=== view projections follow the rotation ===")
 root = import_cif("multiple_bonds.cif")
-empty = CrystalViz._structure_root_object(root)
+empty = crystalviz._structure_root_object(root)
 empty.location = (0.0, 0.0, 0.0)
 empty.rotation_euler = (0.0, 0.0, math.pi / 2.0)
 bpy.context.view_layer.update()
-cell_matrix = CrystalViz._stored_cell_matrix(root)
+cell_matrix = crystalviz._stored_cell_matrix(root)
 rotation = empty.matrix_world.to_quaternion().to_matrix()
-a_axis = (rotation @ CrystalViz._cell_column(cell_matrix, 0)).normalized()
+a_axis = (rotation @ crystalviz._cell_column(cell_matrix, 0)).normalized()
 rv3d = view3d()
 check("view along a finished", bpy.ops.cgn.view_along(direction="A") == {"FINISHED"})
 forward = rv3d.view_rotation @ Vector((0.0, 0.0, -1.0))
@@ -321,7 +322,7 @@ check(
     f"{tuple(rv3d.view_location)} vs {tuple(empty.matrix_world @ local_center(root))}",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

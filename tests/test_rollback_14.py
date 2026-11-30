@@ -14,10 +14,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 scene = bpy.context.scene
@@ -65,9 +66,9 @@ def baseline():
 
 
 def one_shot_fail(attr):
-    """Patch ``CrystalViz.<attr>`` so the FIRST call succeeds then raises, and
+    """Patch ``crystalviz.<attr>`` so the FIRST call succeeds then raises, and
     all later calls (including the rollback rebuild) run normally."""
-    original = getattr(CrystalViz, attr)
+    original = getattr(crystalviz, attr)
     state = {"fired": False}
 
     def wrapper(*args, **kwargs):
@@ -77,8 +78,8 @@ def one_shot_fail(attr):
             raise RuntimeError("INJECTED mid-rebuild failure")
         return original(*args, **kwargs)
 
-    setattr(CrystalViz, attr, wrapper)
-    return lambda: setattr(CrystalViz, attr, original)
+    setattr(crystalviz, attr, wrapper)
+    return lambda: setattr(crystalviz, attr, original)
 
 
 def one_shot_bond_fail():
@@ -110,7 +111,7 @@ def _brookite():
     # Import builds no bonds; build the baseline set explicitly so the grow
     # rollback compares against a state that already has bonds (and a bond
     # settings signature).
-    CrystalViz._bond_objects(r, CrystalViz._structure_atoms(r), scene.cgn_connectivity_pairs)
+    crystalviz._bond_objects(r, crystalviz._structure_atoms(r), scene.cgn_connectivity_pairs)
     bpy.context.view_layer.update()
     return r
 
@@ -183,9 +184,9 @@ except Exception as exc:
     print("polyhedra: fill (for full cell) failed:", exc)
 root = bpy.data.collections.get(scene.cgn_active_structure)
 bpy.context.view_layer.update()
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 ti_centers = [i for i, a in enumerate(atoms) if str(a.get("element", "X")).upper() == "TI"]
-built, skipped = CrystalViz._build_polyhedra_objects(root, atoms, ti_centers, scene)
+built, skipped = crystalviz._build_polyhedra_objects(root, atoms, ti_centers, scene)
 check("polyhedra control: some polyhedra built", built > 0, f"built={built}")
 bpy.context.view_layer.update()
 p_before = baseline()
@@ -210,7 +211,7 @@ check(
 
 print()
 print("TOTAL FAILURES:", len(FAILURES))
-CrystalViz.unregister()
+crystalviz.unregister()
 if FAILURES:
     print("RESULT: FAIL")
     sys.exit(1)

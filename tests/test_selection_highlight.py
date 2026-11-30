@@ -23,10 +23,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -47,11 +48,11 @@ def main():
     scene = bpy.context.scene
     bpy.ops.cgn.import_cif(filepath=CIF)
     root = bpy.data.collections.get(scene.cgn_active_structure)
-    atoms = CrystalViz._structure_atoms(root)
+    atoms = crystalviz._structure_atoms(root)
     total = len(atoms)
 
     # --- First update: creates one highlight object and persists the selection.
-    CrystalViz._update_growth_selection(root, atoms, [0, 2, 1, 3])
+    crystalviz._update_growth_selection(root, atoms, [0, 2, 1, 3])
     objs = highlight_objects(root)
     check("one highlight object created", len(objs) == 1, str(len(objs)))
     check(
@@ -68,7 +69,7 @@ def main():
     first = objs[0] if objs else None
 
     # --- A later update reuses the same object (no .001, no orphan).
-    CrystalViz._update_growth_selection(root, atoms, list(range(10)))
+    crystalviz._update_growth_selection(root, atoms, list(range(10)))
     objs = highlight_objects(root)
     check("still one highlight object after update", len(objs) == 1, str(len(objs)))
     if first is not None and objs:
@@ -92,7 +93,7 @@ def main():
 
     # --- _refresh_growth_selection updates the mesh but does NOT persist.
     stored_before = root.get("cgn_selected_indices")
-    CrystalViz._refresh_growth_selection(root, atoms, [5, 6, 7])
+    crystalviz._refresh_growth_selection(root, atoms, [5, 6, 7])
     objs = highlight_objects(root)
     check("refresh still one highlight object", len(objs) == 1, str(len(objs)))
     if objs:
@@ -109,7 +110,7 @@ def main():
 
     # --- A refresh that actually changed many vertices (large selection) still
     # results in exactly one object (the reused one) — no accumulation.
-    CrystalViz._refresh_growth_selection(root, atoms, list(range(total)))
+    crystalviz._refresh_growth_selection(root, atoms, list(range(total)))
     objs = highlight_objects(root)
     check("large refresh still one object", len(objs) == 1, str(len(objs)))
     if objs:
@@ -121,7 +122,7 @@ def main():
 
     # --- Empty selection (via _update_growth_selection) removes the object and
     # persists an empty list.
-    CrystalViz._update_growth_selection(root, atoms, [])
+    crystalviz._update_growth_selection(root, atoms, [])
     objs = highlight_objects(root)
     check("empty selection removes highlight object", len(objs) == 0, str(len(objs)))
     check(
@@ -131,7 +132,7 @@ def main():
     )
 
     # --- Recreate after removal is still a single object.
-    CrystalViz._update_growth_selection(root, atoms, [0])
+    crystalviz._update_growth_selection(root, atoms, [0])
     objs = highlight_objects(root)
     check("recreate after empty is single object", len(objs) == 1, str(len(objs)))
     check(

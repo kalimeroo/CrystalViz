@@ -18,10 +18,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("multiple_bonds.cif")
 
@@ -47,30 +48,30 @@ for a, b, dmax in (("C", "C", 1.8), ("C", "H", 1.3), ("C", "O", 1.6)):
     item.enabled = True
     item.min_distance = 0.1
     item.max_distance = dmax
-CrystalViz._rebuild_bonds(scene)
+crystalviz._rebuild_bonds(scene)
 bpy.context.view_layer.update()
 
 # ------------------------------------------------------------------ debounce
 print("\n=== debounce infrastructure ===")
 calls = {"n": 0}
-original_rebuild = CrystalViz._rebuild_bonds
-CrystalViz._rebuild_bonds = lambda sc: calls.__setitem__("n", calls["n"] + 1)
+original_rebuild = crystalviz._rebuild_bonds
+crystalviz._rebuild_bonds = lambda sc: calls.__setitem__("n", calls["n"] + 1)
 for _ in range(5):
-    CrystalViz._update_bond_style(scene, None)
+    crystalviz._update_bond_style(scene, None)
 check(
     "5 slider ticks coalesce into one pending callback",
-    list(CrystalViz._DEBOUNCE_TIMERS) == ["bond_style"],
-    str(list(CrystalViz._DEBOUNCE_TIMERS)),
+    list(crystalviz._DEBOUNCE_TIMERS) == ["bond_style"],
+    str(list(crystalviz._DEBOUNCE_TIMERS)),
 )
 check("no callback ran before the delay", calls["n"] == 0)
 check(
     "one debounce timer is registered",
-    bpy.app.timers.is_registered(CrystalViz._debounce_timer),
+    bpy.app.timers.is_registered(crystalviz._debounce_timer),
 )
-CrystalViz._flush_debounce()
+crystalviz._flush_debounce()
 check("flush applies the coalesced callback once", calls["n"] == 1, f"calls={calls['n']}")
-check("pending queue cleared after flush", CrystalViz._DEBOUNCE_TIMERS == {})
-CrystalViz._rebuild_bonds = original_rebuild
+check("pending queue cleared after flush", crystalviz._DEBOUNCE_TIMERS == {})
+crystalviz._rebuild_bonds = original_rebuild
 
 # A failing callback must not abort the flush of the others.
 ran = {"ok": False}
@@ -84,16 +85,16 @@ def good():
     ran["ok"] = True
 
 
-CrystalViz._DEBOUNCE_TIMERS["bad"] = bad
-CrystalViz._DEBOUNCE_TIMERS["good"] = good
-CrystalViz._flush_debounce()
+crystalviz._DEBOUNCE_TIMERS["bad"] = bad
+crystalviz._DEBOUNCE_TIMERS["good"] = good
+crystalviz._flush_debounce()
 check("flush survives a failing callback and runs the rest", ran["ok"])
 
 # Non-ELLIPSOID models must not schedule a hydrogen rebuild.
 scene.cgn_model = "BALL_STICK"
-CrystalViz._DEBOUNCE_TIMERS.clear()
-CrystalViz._update_hydrogen_scale(scene, None)
-check("BALL_STICK ignores hydrogen scale", CrystalViz._DEBOUNCE_TIMERS == {})
+crystalviz._DEBOUNCE_TIMERS.clear()
+crystalviz._update_hydrogen_scale(scene, None)
+check("BALL_STICK ignores hydrogen scale", crystalviz._DEBOUNCE_TIMERS == {})
 
 # ------------------------------------------------------------------ ellipsoid
 print("\n=== ORTEP / ellipsoid mode ===")
@@ -113,9 +114,9 @@ def radius_input(obj):
         if (
             modifier.type == "NODES"
             and modifier.node_group is not None
-            and modifier.node_group.name == CrystalViz._NODE_GROUP_ATOMS
+            and modifier.node_group.name == crystalviz._NODE_GROUP_ATOMS
         ):
-            ident = CrystalViz._socket_identifier(modifier.node_group, "Radius")
+            ident = crystalviz._socket_identifier(modifier.node_group, "Radius")
             return modifier.properties.inputs[ident]["value"]
     return None
 
@@ -126,11 +127,11 @@ if h_objects:
     h_mesh_pointer = h_obj.data.as_pointer()
     r_before = radius_input(h_obj)
     scene.cgn_hydrogen_scale = 2.0
-    check("hydrogen change is deferred", "hydrogen_scale" in CrystalViz._DEBOUNCE_TIMERS)
+    check("hydrogen change is deferred", "hydrogen_scale" in crystalviz._DEBOUNCE_TIMERS)
     check("H radius untouched before flush", radius_input(h_obj) == r_before)
-    CrystalViz._flush_debounce()
+    crystalviz._flush_debounce()
     expected = (
-        h_obj["cgn_vdw_radius"] * CrystalViz._BALL_ATOM_VDW_FACTOR * 2.0 * CrystalViz._DISPLAY_SCALE
+        h_obj["cgn_vdw_radius"] * crystalviz._BALL_ATOM_VDW_FACTOR * 2.0 * crystalviz._DISPLAY_SCALE
     )
     r_after = radius_input(h_obj)
     check(
@@ -147,7 +148,7 @@ if h_objects:
 
 # ------------------------------------------------------------------ template
 print("\n=== ORTEP template in-place update ===")
-template = bpy.data.objects.get(CrystalViz._ORTEP_TEMPLATE_OBJECT)
+template = bpy.data.objects.get(crystalviz._ORTEP_TEMPLATE_OBJECT)
 check("ORTEP template exists", template is not None)
 if template is not None:
     mesh = template.data
@@ -156,13 +157,13 @@ if template is not None:
     surface_before = [d.value for d in mesh.attributes["cgn_ortep_surface"].data]
     polygon_count = len(mesh.polygons)
     scene.cgn_ortep_ellipse_thickness = 0.05
-    check("thickness change is deferred", "ortep_ellipse_thickness" in CrystalViz._DEBOUNCE_TIMERS)
+    check("thickness change is deferred", "ortep_ellipse_thickness" in crystalviz._DEBOUNCE_TIMERS)
     check(
         "template mesh untouched before flush",
         template.data.as_pointer() == mesh_pointer
         and [tuple(v.co) for v in template.data.vertices] == coords_before,
     )
-    CrystalViz._flush_debounce()
+    crystalviz._flush_debounce()
     check("template mesh reused (no rebuild)", template.data.as_pointer() == mesh_pointer)
     coords_after = [tuple(v.co) for v in template.data.vertices]
     check(
@@ -183,7 +184,7 @@ if template is not None:
         abs(template.data["cgn_ortep_ellipse_thickness"] - 0.05) < 1e-6,
         str(template.data["cgn_ortep_ellipse_thickness"]),
     )
-    reference = CrystalViz._build_ortep_template_mesh(0.05)
+    reference = crystalviz._build_ortep_template_mesh(0.05)
     max_diff = max(
         abs(template.data.vertices[i].co[axis] - reference.vertices[i].co[axis])
         for i in range(len(reference.vertices))
@@ -192,42 +193,42 @@ if template is not None:
     check("in-place geometry matches a fresh build", max_diff < 1e-5, f"max_diff={max_diff:.2e}")
     bpy.data.meshes.remove(reference)
 
-stale = CrystalViz._build_ortep_template_mesh(0.02)
+stale = crystalviz._build_ortep_template_mesh(0.02)
 stale["cgn_ortep_template_version"] = 2
 check(
     "stale template refuses in-place update",
-    CrystalViz._update_ortep_template_mesh(stale, 0.03) is False,
+    crystalviz._update_ortep_template_mesh(stale, 0.03) is False,
 )
 bpy.data.meshes.remove(stale)
 
 # ------------------------------------------------------------------ bonds
 print("\n=== bond rebuild deferral ===")
-CrystalViz._rebuild_bonds(scene)
+crystalviz._rebuild_bonds(scene)
 bpy.context.view_layer.update()
 bonds_before = {o.as_pointer() for o in root.objects if o.get("cgn_role") == "bonds"}
 check("bonds exist", len(bonds_before) > 0, f"n={len(bonds_before)}")
 
 calls["n"] = 0
-original_rebuild = CrystalViz._rebuild_bonds
-CrystalViz._rebuild_bonds = lambda sc: calls.__setitem__("n", calls["n"] + 1)
+original_rebuild = crystalviz._rebuild_bonds
+crystalviz._rebuild_bonds = lambda sc: calls.__setitem__("n", calls["n"] + 1)
 for _ in range(4):
-    CrystalViz._update_bond_style(scene, None)
+    crystalviz._update_bond_style(scene, None)
 check(
     "4 bond style changes coalesce",
-    list(CrystalViz._DEBOUNCE_TIMERS) == ["bond_style"],
-    str(list(CrystalViz._DEBOUNCE_TIMERS)),
+    list(crystalviz._DEBOUNCE_TIMERS) == ["bond_style"],
+    str(list(crystalviz._DEBOUNCE_TIMERS)),
 )
-CrystalViz._flush_debounce()
+crystalviz._flush_debounce()
 check("bond rebuild ran once on flush", calls["n"] == 1, f"calls={calls['n']}")
-CrystalViz._rebuild_bonds = original_rebuild
+crystalviz._rebuild_bonds = original_rebuild
 
 scene.cgn_bond_spacing = 0.4
-check("bond spacing change is deferred", "bond_style" in CrystalViz._DEBOUNCE_TIMERS)
+check("bond spacing change is deferred", "bond_style" in crystalviz._DEBOUNCE_TIMERS)
 check(
     "bond objects untouched before flush",
     {o.as_pointer() for o in root.objects if o.get("cgn_role") == "bonds"} == bonds_before,
 )
-CrystalViz._flush_debounce()
+crystalviz._flush_debounce()
 bonds_after = {o.as_pointer() for o in root.objects if o.get("cgn_role") == "bonds"}
 check(
     "bonds rebuilt after flush",
@@ -237,17 +238,17 @@ check(
 
 # ------------------------------------------------------------------ render/unregister
 print("\n=== render flush / unregister ===")
-CrystalViz._update_bond_style(scene, None)
-check("pending callback before render", "bond_style" in CrystalViz._DEBOUNCE_TIMERS)
-CrystalViz._orient_ortep_for_render(scene)
-check("render handler flushes pending callbacks", CrystalViz._DEBOUNCE_TIMERS == {})
+crystalviz._update_bond_style(scene, None)
+check("pending callback before render", "bond_style" in crystalviz._DEBOUNCE_TIMERS)
+crystalviz._orient_ortep_for_render(scene)
+check("render handler flushes pending callbacks", crystalviz._DEBOUNCE_TIMERS == {})
 
-CrystalViz._update_bond_style(scene, None)
-CrystalViz.unregister()
-check("unregister cancels pending callbacks", CrystalViz._DEBOUNCE_TIMERS == {})
+crystalviz._update_bond_style(scene, None)
+crystalviz.unregister()
+check("unregister cancels pending callbacks", crystalviz._DEBOUNCE_TIMERS == {})
 check(
     "unregister unregisters the debounce timer",
-    not bpy.app.timers.is_registered(CrystalViz._debounce_timer),
+    not bpy.app.timers.is_registered(crystalviz._debounce_timer),
 )
 
 print()

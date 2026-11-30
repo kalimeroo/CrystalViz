@@ -30,10 +30,11 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz  # noqa: E402
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz  # noqa: E402
+
+crystalviz.register()
 
 CIF = _env.cif("multiple_bonds.cif")
 FAILURES = []
@@ -150,7 +151,7 @@ check(
     laid_out(rv3d, b_axis, c_axis),
     f"right={tuple(right(rv3d))} up={tuple(up(rv3d))}",
 )
-center = CrystalViz._structure_view_center(root)
+center = crystalviz._structure_view_center(root)
 check(
     "view centred on the structure",
     center is not None and all(abs(center[i] - rv3d.view_location[i]) < 1e-5 for i in range(3)),

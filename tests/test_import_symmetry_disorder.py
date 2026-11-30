@@ -24,11 +24,12 @@ import tempfile
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import _symmetry_disorder_fixture as fixture
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 METHYLS = ("C8", "C9", "C10")
 FAILURES = []
@@ -48,11 +49,11 @@ def neighbours_by_point(segments):
     """Map ``_bond_point_key`` to the keys bonded to it."""
     lookup = {}
     for first, second, _element_a, _element_b in segments:
-        lookup.setdefault(CrystalViz._bond_point_key(first), []).append(
-            CrystalViz._bond_point_key(second)
+        lookup.setdefault(crystalviz._bond_point_key(first), []).append(
+            crystalviz._bond_point_key(second)
         )
-        lookup.setdefault(CrystalViz._bond_point_key(second), []).append(
-            CrystalViz._bond_point_key(first)
+        lookup.setdefault(crystalviz._bond_point_key(second), []).append(
+            crystalviz._bond_point_key(first)
         )
     return lookup
 
@@ -84,14 +85,14 @@ def main():
     )
 
     bpy.ops.cgn.fill_asu()
-    atoms = CrystalViz._structure_atoms(root)
-    CrystalViz._default_connectivity_pairs(scene, atoms)
-    CrystalViz._rebuild_bonds(scene)
+    atoms = crystalviz._structure_atoms(root)
+    crystalviz._default_connectivity_pairs(scene, atoms)
+    crystalviz._rebuild_bonds(scene)
     root_id = root.get("cgn_instance_id", root.name)
-    segments = CrystalViz._drawn_segments_for(root_id)
+    segments = crystalviz._drawn_segments_for(root_id)
     check("the filled structure drew bonds", bool(segments), str(len(segments)))
 
-    key = CrystalViz._bond_point_key
+    key = crystalviz._bond_point_key
     by_key = {key(atom["cart"]): atom for atom in atoms}
     neighbours = neighbours_by_point(segments)
     apexes = [atom for atom in atoms if label(atom) == "C7"]
@@ -144,9 +145,9 @@ def main():
     )
 
     radii = {key(atom["cart"]): atom["covalent_radius"] for atom in atoms}
-    orders = CrystalViz._chemdraw_bond_orders(segments, radii)
-    elements, edges, _lengths, _points = CrystalViz._chemdraw_graph(segments, radii)
-    rings = CrystalViz._chemistry().aromatic_rings(elements, edges, orders, detail=True)
+    orders = crystalviz._chemdraw_bond_orders(segments, radii)
+    elements, edges, _lengths, _points = crystalviz._chemdraw_graph(segments, radii)
+    rings = crystalviz._chemistry().aromatic_rings(elements, edges, orders, detail=True)
     check(
         "the benzene ring is still aromatic",
         len(rings) == 1 and len(next(iter(rings)).nodes) == 6,
@@ -159,10 +160,10 @@ def main():
     labels = [site["label"] for site in json.loads(root["cgn_sites"])]
     check("keep-all keeps every image", len(labels) == 80, str(len(labels)))
     bpy.ops.cgn.fill_cell()
-    atoms = CrystalViz._structure_atoms(root)
-    CrystalViz._default_connectivity_pairs(scene, atoms)
-    CrystalViz._rebuild_bonds(scene)
-    segments = CrystalViz._drawn_segments_for(root.get("cgn_instance_id", root.name))
+    atoms = crystalviz._structure_atoms(root)
+    crystalviz._default_connectivity_pairs(scene, atoms)
+    crystalviz._rebuild_bonds(scene)
+    segments = crystalviz._drawn_segments_for(root.get("cgn_instance_id", root.name))
     by_key = {key(atom["cart"]): atom for atom in atoms}
     neighbours = neighbours_by_point(segments)
     cross = [
@@ -187,7 +188,7 @@ def main():
         str(sorted(components)),
     )
 
-    CrystalViz.unregister()
+    crystalviz.unregister()
     print()
     print("TOTAL FAILURES:", len(FAILURES))
     print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

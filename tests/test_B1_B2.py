@@ -21,10 +21,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 scene = bpy.context.scene
@@ -68,9 +69,9 @@ except Exception as exc:
     print("fill_cell failed (control issue):", exc)
 root = bpy.data.collections.get(scene.cgn_active_structure)
 bpy.context.view_layer.update()
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 ti = [i for i, a in enumerate(atoms) if str(a.get("element", "X")).upper() == "TI"]
-built, skipped = CrystalViz._build_polyhedra_objects(root, atoms, ti, scene)
+built, skipped = crystalviz._build_polyhedra_objects(root, atoms, ti, scene)
 bpy.context.view_layer.update()
 faces = poly_baseline()
 check("control: polyhedra built", built > 0 and faces > 0, f"built={built} face_objs={faces}")
@@ -91,9 +92,9 @@ removed_quads = {
         int(instances[remove * 4 + 3]),
     )
 }
-sites, _inst, cell_matrix, initial_count = CrystalViz._structure_tables(root)
+sites, _inst, cell_matrix, initial_count = crystalviz._structure_tables(root)
 pre_remove_stored = list(json.loads(root.get("cgn_instances", "[]")))
-new_atoms = CrystalViz._materialize_atoms(sites, cell_matrix, new_instances, initial_count)
+new_atoms = crystalviz._materialize_atoms(sites, cell_matrix, new_instances, initial_count)
 
 # Sanity: the instance list has exactly the one deleted atom removed, and the
 # rebuilt atom list is one shorter than the pre-removal materialization.
@@ -102,7 +103,7 @@ check(
     len(new_instances) == len(pre_remove_stored) - 4,
     f"{len(pre_remove_stored) // 4}->{len(new_instances) // 4}",
 )
-pre_atoms = CrystalViz._materialize_atoms(sites, cell_matrix, pre_remove_stored, initial_count)
+pre_atoms = crystalviz._materialize_atoms(sites, cell_matrix, pre_remove_stored, initial_count)
 check(
     "new atoms materialize one shorter than pre-removal",
     len(new_atoms) == len(pre_atoms) - 1,
@@ -113,7 +114,7 @@ check(
 root["cgn_instances"] = json.dumps(new_instances)
 root["cgn_initial_count"] = initial_count
 try:
-    CrystalViz._remap_polyhedra(root, removed, new_atoms, scene, removed_quads)
+    crystalviz._remap_polyhedra(root, removed, new_atoms, scene, removed_quads)
     crash = None
 except Exception as exc:
     crash = exc
@@ -137,7 +138,7 @@ print("\n=== B2: delete snapshot & rollback contract ===")
 bpy.ops.cgn.import_cif(filepath=os.path.join(CIF, "multiple_bonds.cif"))
 root = bpy.data.collections.get(scene.cgn_active_structure)
 bpy.context.view_layer.update()
-base = CrystalViz._snapshot_structure_state(root, scene.cgn_connectivity_pairs)
+base = crystalviz._snapshot_structure_state(root, scene.cgn_connectivity_pairs)
 before_inst = root.get("cgn_instances")
 before_count = atom_count()
 
@@ -153,7 +154,7 @@ check(
     f"{before_count}->{atom_count()}",
 )
 
-CrystalViz._rollback_structure_state(root, base, scene, scene.cgn_connectivity_pairs)
+crystalviz._rollback_structure_state(root, base, scene, scene.cgn_connectivity_pairs)
 after_inst = root.get("cgn_instances")
 check("B2: cgn_instances restored to pre-operation value", after_inst == before_inst)
 check("B2: atom count restored", atom_count() == before_count, f"{before_count}->{atom_count()}")
@@ -166,7 +167,7 @@ check(
 # VIEW_3D area), so we assert the exact rollback helper the operator now wires
 # in reproduces the pre-delete state -- which is what makes delete atomic.
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

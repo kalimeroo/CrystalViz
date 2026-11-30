@@ -11,10 +11,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -38,8 +39,8 @@ def poly_objects(element):
 scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-atoms0 = CrystalViz._structure_atoms(root)
-CrystalViz._default_connectivity_pairs(scene, atoms0)
+atoms0 = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms0)
 bpy.ops.cgn.grow_further()
 
 # Build Ag polyhedra.
@@ -75,7 +76,7 @@ bpy.ops.cgn.create_polyhedra()
 check("Cr polyhedra survive an Ag rebuild", {o.name for o in poly_objects("CR")} == cr_names)
 check("still one Ag object per site", len(poly_objects("AG")) == len(ag_before))
 
-CrystalViz.unregister()
+crystalviz.unregister()
 check("unregister OK", True)
 print()
 print("TOTAL FAILURES:", len(FAILURES))

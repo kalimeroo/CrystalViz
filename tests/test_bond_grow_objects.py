@@ -18,10 +18,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -90,10 +91,10 @@ def exercise(two_color):
     scene.cgn_bond_style = "TWO_COLOR" if two_color else "SINGLE_COLOR"
     bpy.ops.cgn.import_cif(filepath=CIF)
     root = bpy.data.collections.get(scene.cgn_active_structure)
-    CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
+    crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
     # A fill/import shows atoms only; build the baseline bond set so the grow
     # assertions below start from existing per-group objects.
-    CrystalViz._bond_objects(root, CrystalViz._structure_atoms(root), scene.cgn_connectivity_pairs)
+    crystalviz._bond_objects(root, crystalviz._structure_atoms(root), scene.cgn_connectivity_pairs)
     bpy.context.view_layer.update()
 
     label = "two-colour" if two_color else "single-colour"
@@ -127,7 +128,7 @@ def exercise(two_color):
     # never loses a bond, but it may keep bonds from earlier connectivity
     # settings that the current windows no longer produce.
     grown = segment_sets(root)
-    CrystalViz._bond_objects(root, CrystalViz._structure_atoms(root), scene.cgn_connectivity_pairs)
+    crystalviz._bond_objects(root, crystalviz._structure_atoms(root), scene.cgn_connectivity_pairs)
     rebuilt = segment_sets(root)
     missing = {group: rebuilt.get(group, set()) - grown.get(group, set()) for group in rebuilt}
     missing = {group: keys for group, keys in missing.items() if keys}
@@ -149,8 +150,8 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
-CrystalViz._bond_objects(root, CrystalViz._structure_atoms(root), scene.cgn_connectivity_pairs)
+crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+crystalviz._bond_objects(root, crystalviz._structure_atoms(root), scene.cgn_connectivity_pairs)
 bpy.context.view_layer.update()
 objs = bond_objects(root)
 victim = objs[0]
@@ -166,7 +167,7 @@ after = report(root, "after grow")
 check("consolidation: duplicates folded on grow", not after[2], str(after[2]))
 check("consolidation: suffixed duplicates removed", not after[3], str(after[3]))
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

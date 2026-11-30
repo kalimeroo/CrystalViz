@@ -22,10 +22,11 @@ def check(name, cond, detail=""):
 
 bpy.ops.wm.open_mainfile(filepath=BLEND)
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 scene = bpy.context.scene
 root = bpy.data.collections.get(scene.cgn_active_structure)

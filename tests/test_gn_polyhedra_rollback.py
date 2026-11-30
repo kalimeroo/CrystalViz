@@ -14,10 +14,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -44,8 +45,8 @@ def centres(obj):
 scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-atoms = CrystalViz._structure_atoms(root)
-CrystalViz._default_connectivity_pairs(scene, atoms)
+atoms = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms)
 bpy.ops.cgn.grow_further()
 bpy.ops.cgn.grow_further()
 scene.cgn_polyhedron_settings.element = "AG"
@@ -56,7 +57,7 @@ before_scaffolds = len(before)
 before_prototypes = len(prototypes(root))
 print(f"  before: {before_scaffolds} scaffolds, {before_prototypes} prototypes")
 
-snapshot = CrystalViz._snapshot_structure_state(root, scene.cgn_connectivity_pairs)
+snapshot = crystalviz._snapshot_structure_state(root, scene.cgn_connectivity_pairs)
 check(
     "snapshot captured the scaffold centers",
     sorted(snapshot["polyhedra"].values(), key=len) != [],
@@ -70,7 +71,7 @@ root["cgn_instances"] = json.dumps(
 )
 check("structure state mutated before rollback", root.get("cgn_instances") != before_instances)
 
-CrystalViz._rollback_structure_state(root, snapshot, scene, scene.cgn_connectivity_pairs)
+crystalviz._rollback_structure_state(root, snapshot, scene, scene.cgn_connectivity_pairs)
 
 check("instances restored", root.get("cgn_instances") == before_instances)
 after = sorted((centres(obj) for obj in scaffolds(root)), key=tuple)
@@ -96,7 +97,7 @@ for obj in scaffolds(root):
         f"{len(mesh.polygons)} polys",
     )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

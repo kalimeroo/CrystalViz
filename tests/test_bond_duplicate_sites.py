@@ -12,11 +12,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + the add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + the repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 FAILURES = []
 
@@ -87,7 +88,7 @@ O = atom("O", (1.2, 0.0, 0.0), vdw=1.52, covalent=0.66)  # noqa: E741 - element 
 print("=== exact duplicate site (min_distance = 0) ===")
 root = make_root("CGN_Test_Dup_Exact")
 pairs = set_pairs([("C", "C", 0.0, 2.0), ("C", "O", 0.0, 2.0)])
-CrystalViz._bond_objects(root, [C, atom("C", (0.0, 0.0, 0.0)), O], pairs)
+crystalviz._bond_objects(root, [C, atom("C", (0.0, 0.0, 0.0)), O], pairs)
 segments = bond_segments(root)
 check("one bond for the disordered site", len(segments) == 1, f"n={len(segments)}")
 check(
@@ -101,7 +102,7 @@ check("no zero-length bond", all(segment_length(s) > 1e-3 for s in segments))
 print("\n=== near duplicate, 2e-6 A apart (min_distance = 0) ===")
 root = make_root("CGN_Test_Dup_Near")
 pairs = set_pairs([("C", "C", 0.0, 2.0), ("C", "O", 0.0, 2.0)])
-CrystalViz._bond_objects(root, [C, atom("C", (2e-6, 0.0, 0.0)), O], pairs)
+crystalviz._bond_objects(root, [C, atom("C", (2e-6, 0.0, 0.0)), O], pairs)
 segments = bond_segments(root)
 check("one bond for the near duplicate", len(segments) == 1, f"n={len(segments)}")
 check("no zero-length bond", all(segment_length(s) > 1e-3 for s in segments))
@@ -110,7 +111,7 @@ check("no zero-length bond", all(segment_length(s) > 1e-3 for s in segments))
 print("\n=== different elements at one point (true disorder) ===")
 root = make_root("CGN_Test_Dup_Elements")
 pairs = set_pairs([("FE", "MN", 0.0, 2.0)])
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
     [atom("FE", (0.0, 0.0, 0.0)), atom("MN", (0.0, 0.0, 0.0))],
     pairs,
@@ -126,7 +127,7 @@ print("\n=== a normal two-bond chain is untouched ===")
 root = make_root("CGN_Test_Dup_Chain")
 pairs = set_pairs([("C", "O", 0.0, 2.0)])
 chain = [C, O, atom("C", (2.2, 0.0, 0.0))]
-CrystalViz._bond_objects(root, chain, pairs)
+crystalviz._bond_objects(root, chain, pairs)
 segments = bond_segments(root)
 check("both C-O contacts are drawn", len(segments) == 2, f"n={len(segments)}")
 check(
@@ -139,9 +140,9 @@ check(
 print("\n=== append (grow) path ===")
 root = make_root("CGN_Test_Dup_Append")
 pairs = set_pairs([("C", "C", 0.0, 2.0), ("C", "O", 0.0, 2.0)])
-CrystalViz._bond_objects(root, [C, O], pairs)
+crystalviz._bond_objects(root, [C, O], pairs)
 check("initial build: one bond", len(bond_segments(root)) == 1, str(len(bond_segments(root))))
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
     [C, O, atom("C", (0.0, 0.0, 0.0))],
     pairs,
@@ -153,7 +154,7 @@ check(
     len(bond_segments(root)) == 1,
     f"n={len(bond_segments(root))}",
 )
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
     [C, O, atom("C", (0.0, 0.0, 0.0)), atom("C", (-1.4, 0.0, 0.0))],
     pairs,

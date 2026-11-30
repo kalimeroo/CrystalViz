@@ -18,7 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _env  # noqa: F401  (puts a gemmi build on sys.path)
 
-sys.path.insert(0, _env.REPO_DIR)
+sys.path.insert(0, _env.PACKAGE_DIR)
 import gemmi_worker as gw
 
 FAILURES = []

@@ -20,10 +20,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("ABILIL01.cif")
 # The ASU holds 6 carbazole molecules: 12 benzo + the member C6 rings of the
@@ -62,14 +63,14 @@ root = bpy.data.collections.get(scene.cgn_active_structure)
 
 # Reproduce the reported sequence: Fill -> Asymmetric Unit, then ChemDraw.
 bpy.ops.cgn.fill_asu()
-CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
-CrystalViz._rebuild_bonds(scene)
+crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+crystalviz._rebuild_bonds(scene)
 asu_rings = aromatic_ring_count(root)
 print(f"  after fill: {asu_rings} aromatic tori (expect {EXPECTED_TORI})")
 check("fill draws every C6 ring as a torus", asu_rings == EXPECTED_TORI, f"{asu_rings}")
 
 bpy.ops.cgn.grow_further(all_atoms=True)
-CrystalViz._rebuild_bonds(scene)
+crystalviz._rebuild_bonds(scene)
 grown_rings = aromatic_ring_count(root)
 print(f"  after grow: {grown_rings} aromatic tori (expect {EXPECTED_TORI})")
 check(
@@ -78,7 +79,7 @@ check(
     f"{asu_rings} -> {grown_rings}",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

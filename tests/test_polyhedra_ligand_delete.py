@@ -15,11 +15,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 
@@ -61,9 +62,9 @@ def setup_fill_polyhedra():
         print("fill_cell failed (control issue):", exc)
     root = bpy.data.collections.get(scene.cgn_active_structure)
     bpy.context.view_layer.update()
-    atoms = CrystalViz._structure_atoms(root)
+    atoms = crystalviz._structure_atoms(root)
     ti = _ti_atoms(atoms)
-    built, _skipped = CrystalViz._build_polyhedra_objects(root, atoms, ti, scene)
+    built, _skipped = crystalviz._build_polyhedra_objects(root, atoms, ti, scene)
     bpy.context.view_layer.update()
     return scene, root, atoms, ti, built
 
@@ -77,9 +78,9 @@ def setup_grow_polyhedra(shells=2):
         bpy.context.view_layer.update()
     root = bpy.data.collections.get(scene.cgn_active_structure)
     bpy.context.view_layer.update()
-    atoms = CrystalViz._structure_atoms(root)
+    atoms = crystalviz._structure_atoms(root)
     ti = _ti_atoms(atoms)
-    built, _skipped = CrystalViz._build_polyhedra_objects(root, atoms, ti, scene)
+    built, _skipped = crystalviz._build_polyhedra_objects(root, atoms, ti, scene)
     bpy.context.view_layer.update()
     return scene, root, atoms, ti, built
 
@@ -116,7 +117,7 @@ def quad_of_atom(root, atom_index):
 def centre_shells(root, scene, atoms, centres):
     """Absolute ligand quads around each centre image (ligands() is already
     positioned around the centre's actual cart)."""
-    search = CrystalViz._polyhedron_search(root, scene)
+    search = crystalviz._polyhedron_search(root, scene)
     shells = {}
     for centre in centres:
         atom = atoms[centre]
@@ -135,11 +136,11 @@ def simulate_delete(root, scene, atom_index, removed_quad):
     new_instances = [
         value for offset, value in enumerate(instances) if (offset - offset % 4) != atom_index * 4
     ]
-    sites, _inst, cell_matrix, initial_count = CrystalViz._structure_tables(root)
-    new_atoms = CrystalViz._materialize_atoms(sites, cell_matrix, new_instances, initial_count)
+    sites, _inst, cell_matrix, initial_count = crystalviz._structure_tables(root)
+    new_atoms = crystalviz._materialize_atoms(sites, cell_matrix, new_instances, initial_count)
     root["cgn_instances"] = json.dumps(new_instances)
     root["cgn_initial_count"] = initial_count
-    CrystalViz._remap_polyhedra(root, [atom_index], new_atoms, scene, {removed_quad})
+    crystalviz._remap_polyhedra(root, [atom_index], new_atoms, scene, {removed_quad})
     bpy.context.view_layer.update()
     return new_atoms
 
@@ -249,7 +250,7 @@ check(
 if ligand_atom is not None:
     removed_quad = quad_of_atom(root, ligand_atom)
     affected = ligand_use[removed_quad]
-    affected_positions = [CrystalViz._display_point(atoms[c]["cart"]) for c in affected]
+    affected_positions = [crystalviz._display_point(atoms[c]["cart"]) for c in affected]
     simulate_delete(root, scene, ligand_atom, removed_quad)
     after_positions = scaffold_positions(root)
     check(
@@ -263,7 +264,7 @@ if ligand_atom is not None:
         f"{len(before_positions)}->{len(after_positions)} affected={len(affected)}",
     )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

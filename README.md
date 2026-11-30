@@ -292,7 +292,7 @@ retained on the generated structure collection.
 
 ## cctbx parity
 
-`gemmi_worker.py` reproduces the cctbx results exactly on the bundled example
+`crystalviz/gemmi_worker.py` reproduces the cctbx results exactly on the bundled example
 CIFs: same P1 site tables, same atom order, same ASU instances, occupancies and
 radii (worst position difference 7·10⁻¹⁵ Å). To match cctbx:
 

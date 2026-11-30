@@ -27,10 +27,11 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("multiple_bonds.cif")
 FAILURES = []
@@ -63,8 +64,8 @@ scene.cgn_chemdraw = True
 
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
-CrystalViz._rebuild_bonds(scene)
+crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+crystalviz._rebuild_bonds(scene)
 
 # The CIF's _geom_bond table gives 21 C-C, 17 C-H, 3 C-N, 2 C-O and 3 C=O
 # contacts; the connectivity windows must reproduce exactly that graph.

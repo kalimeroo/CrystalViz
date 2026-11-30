@@ -23,10 +23,11 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 FAILURES = []
 
@@ -63,12 +64,12 @@ def check_rendering():
     bonds = [(carbon, oxygen_a), (carbon, oxygen_b)]
     segments = [(first, second, "C", "O") for first, second in bonds]
     bond_orders = {
-        CrystalViz._bond_edge_key(first, second): (2 if index == 0 else 1)
+        crystalviz._bond_edge_key(first, second): (2 if index == 0 else 1)
         for index, (first, second) in enumerate(bonds)
     }
     delocalised = frozenset(bond_orders)
 
-    rendered = CrystalViz._chemdraw_segments(
+    rendered = crystalviz._chemdraw_segments(
         segments, bond_orders, {}, bond_spacing=0.32, delocalised_edges=delocalised
     )
     check(
@@ -91,14 +92,14 @@ def check_rendering():
                 groups[index].append(segment)
                 break
     for index, (first, second) in enumerate(bonds):
-        perpendicular = CrystalViz._bond_perpendicular(unit((first, second)), None, {})
+        perpendicular = crystalviz._bond_perpendicular(unit((first, second)), None, {})
         full = [segment for segment in groups[index] if length(segment) > 0.5]
         dashes = [segment for segment in groups[index] if length(segment) <= 0.5]
         check(f"C-O {index + 1} has one solid stroke", len(full) == 1, str(len(full)))
         check(f"C-O {index + 1} has five dashes", len(dashes) == 5, str(len(dashes)))
         check(
             f"C-O {index + 1} dashes are short",
-            all(length(dash) <= CrystalViz._CHEMDRAW_DASH_LENGTH + 1e-6 for dash in dashes),
+            all(length(dash) <= crystalviz._CHEMDRAW_DASH_LENGTH + 1e-6 for dash in dashes),
         )
         solid_offset = sum(full[0][0][axis] * perpendicular[axis] for axis in range(3))
         dash_offset = sum(dashes[0][0][axis] * perpendicular[axis] for axis in range(3))
@@ -118,12 +119,12 @@ def check_inside_outside():
     bonds = [(carbon, oxygen_a), (carbon, oxygen_b)]
     segments = [(first, second, "C", "O") for first, second in bonds]
     bond_orders = {
-        CrystalViz._bond_edge_key(first, second): (2 if index == 0 else 1)
+        crystalviz._bond_edge_key(first, second): (2 if index == 0 else 1)
         for index, (first, second) in enumerate(bonds)
     }
     delocalised = frozenset(bond_orders)
-    directions = CrystalViz._multiple_bond_plane_directions(segments, bond_orders)
-    rendered = CrystalViz._chemdraw_segments(
+    directions = crystalviz._multiple_bond_plane_directions(segments, bond_orders)
+    rendered = crystalviz._chemdraw_segments(
         segments,
         bond_orders,
         {},
@@ -209,15 +210,15 @@ def check_shared_centre_planes():
         for index, (first, second) in enumerate(bends)
     ]
     orders = {
-        CrystalViz._bond_edge_key(first, second): (2 if index < 2 else 1)
+        crystalviz._bond_edge_key(first, second): (2 if index < 2 else 1)
         for index, (first, second) in enumerate(bends)
     }
-    directions = CrystalViz._multiple_bond_plane_directions(segments, orders)
-    rendered = CrystalViz._chemdraw_segments(segments, orders, {}, directions, bond_spacing=0.32)
+    directions = crystalviz._multiple_bond_plane_directions(segments, orders)
+    rendered = crystalviz._chemdraw_segments(segments, orders, {}, directions, bond_spacing=0.32)
     axis_a = unit((sulfur, oxygen_a))
     axis_b = unit((sulfur, oxygen_b))
-    perp_a = directions[CrystalViz._bond_edge_key(sulfur, oxygen_a)]
-    perp_b = directions[CrystalViz._bond_edge_key(sulfur, oxygen_b)]
+    perp_a = directions[crystalviz._bond_edge_key(sulfur, oxygen_a)]
+    perp_b = directions[crystalviz._bond_edge_key(sulfur, oxygen_b)]
     check(
         "O=S=O offsets are perpendicular to their own bonds",
         all(
@@ -238,8 +239,8 @@ def check_shared_centre_planes():
         f"dot_a={sum(perp_a[a] * shared_normal[a] for a in range(3)):.2e} "
         f"dot_b={sum(perp_b[a] * shared_normal[a] for a in range(3)):.2e}",
     )
-    stroke_a = offset_strokes(rendered, CrystalViz._bond_edge_key(sulfur, oxygen_a))
-    stroke_b = offset_strokes(rendered, CrystalViz._bond_edge_key(sulfur, oxygen_b))
+    stroke_a = offset_strokes(rendered, crystalviz._bond_edge_key(sulfur, oxygen_a))
+    stroke_b = offset_strokes(rendered, crystalviz._bond_edge_key(sulfur, oxygen_b))
     endpoints = []
     for stroke in stroke_a + stroke_b:
         endpoints.extend((stroke[0], stroke[1]))
@@ -260,13 +261,13 @@ def check_shared_centre_planes():
     chain_b = (-0.95 * chain_a[0], -0.95 * chain_a[1], -0.95 * chain_a[2])
     chain_segments = [(carbon, chain_a, "C", "O"), (carbon, chain_b, "C", "O")]
     chain_edges = [(carbon, chain_a), (carbon, chain_b)]
-    chain_orders = {CrystalViz._bond_edge_key(first, second): 2 for first, second in chain_edges}
-    chain_directions = CrystalViz._multiple_bond_plane_directions(chain_segments, chain_orders)
-    chain_rendered = CrystalViz._chemdraw_segments(
+    chain_orders = {crystalviz._bond_edge_key(first, second): 2 for first, second in chain_edges}
+    chain_directions = crystalviz._multiple_bond_plane_directions(chain_segments, chain_orders)
+    chain_rendered = crystalviz._chemdraw_segments(
         chain_segments, chain_orders, {}, chain_directions, bond_spacing=0.32
     )
-    chain_perp_a = chain_directions[CrystalViz._bond_edge_key(carbon, chain_a)]
-    chain_perp_b = chain_directions[CrystalViz._bond_edge_key(carbon, chain_b)]
+    chain_perp_a = chain_directions[crystalviz._bond_edge_key(carbon, chain_a)]
+    chain_perp_b = chain_directions[crystalviz._bond_edge_key(carbon, chain_b)]
     check(
         "O=C=O offsets are the same shared stroke direction",
         sum(chain_perp_a[axis] * chain_perp_b[axis] for axis in range(3)) > 1.0 - 1e-6,
@@ -275,8 +276,8 @@ def check_shared_centre_planes():
     chain_axis_a = unit((carbon, chain_a))
     chain_endpoints = []
     for stroke in offset_strokes(
-        chain_rendered, CrystalViz._bond_edge_key(carbon, chain_a)
-    ) + offset_strokes(chain_rendered, CrystalViz._bond_edge_key(carbon, chain_b)):
+        chain_rendered, crystalviz._bond_edge_key(carbon, chain_a)
+    ) + offset_strokes(chain_rendered, crystalviz._bond_edge_key(carbon, chain_b)):
         chain_endpoints.extend((stroke[0], stroke[1]))
     check(
         "O=C=O stroke pairs are coplanar",
@@ -290,8 +291,8 @@ def check_control_double_bond():
     carbon = (5.0, 0.0, 0.0)
     oxygen = (6.22, 0.0, 0.0)
     segments = [(carbon, oxygen, "C", "O")]
-    bond_orders = {CrystalViz._bond_edge_key(carbon, oxygen): 2}
-    rendered = CrystalViz._chemdraw_segments(
+    bond_orders = {crystalviz._bond_edge_key(carbon, oxygen): 2}
+    rendered = crystalviz._chemdraw_segments(
         segments, bond_orders, {}, bond_spacing=0.32, delocalised_edges=frozenset()
     )
     check("ketone renders two strokes", len(rendered) == 2, str(len(rendered)))
@@ -309,14 +310,14 @@ def check_detection():
 
     def add(first, second, element_a, element_b):
         segments.append((first, second, element_a, element_b))
-        radii[CrystalViz._bond_point_key(first)] = {
+        radii[crystalviz._bond_point_key(first)] = {
             "C": 0.76,
             "N": 0.71,
             "O": 0.66,
             "P": 1.07,
             "S": 1.05,
         }[element_a]
-        radii[CrystalViz._bond_point_key(second)] = {
+        radii[crystalviz._bond_point_key(second)] = {
             "C": 0.76,
             "N": 0.71,
             "O": 0.66,
@@ -345,14 +346,14 @@ def check_detection():
     add((40.0, 0.0, 0.0), (40.0, -1.51, 0.0), "C", "C")
     add((40.0, 0.0, 0.0), (40.0, 1.51, 0.0), "C", "C")
 
-    marked = CrystalViz._chemdraw_delocalised_edges(segments, radii)
-    keys = {CrystalViz._bond_edge_key(first, second) for first, second, _a, _b in segments}
+    marked = crystalviz._chemdraw_delocalised_edges(segments, radii)
+    keys = {crystalviz._bond_edge_key(first, second) for first, second, _a, _b in segments}
     carboxylate = {
-        CrystalViz._bond_edge_key((0.0, 0.0, 0.0), (1.25, 0.0, 0.0)),
-        CrystalViz._bond_edge_key((0.0, 0.0, 0.0), (-0.3, 1.2, 0.0)),
+        crystalviz._bond_edge_key((0.0, 0.0, 0.0), (1.25, 0.0, 0.0)),
+        crystalviz._bond_edge_key((0.0, 0.0, 0.0), (-0.3, 1.2, 0.0)),
     }
     phosphate = {
-        CrystalViz._bond_edge_key((20.0, 0.0, 0.0), point)
+        crystalviz._bond_edge_key((20.0, 0.0, 0.0), point)
         for point in ((21.52, 0.0, 0.0), (18.48, 0.0, 0.0), (20.0, 1.52, 0.0), (20.0, 0.0, 1.52))
     }
     check("carboxylate is delocalised", carboxylate <= marked, str(len(carboxylate & marked)))
@@ -393,11 +394,11 @@ def check_delocalised_shared_plane():
     # Hypophosphite bookkeeping: P is covalently 4-connected (2 H + 2 O), so
     # its (3, 5) ladder leaves one spare order — exactly one seeded P=O.  Both
     # P-O edges are terminal oxide, so the group is delocalised as a whole.
-    edges = [CrystalViz._bond_edge_key(first, second) for first, second in bonds]
+    edges = [crystalviz._bond_edge_key(first, second) for first, second in bonds]
     bond_orders = {edges[0]: 2}
     delocalised = frozenset((edges[0], edges[1]))
-    directions = CrystalViz._multiple_bond_plane_directions(segments, bond_orders, delocalised)
-    rendered = CrystalViz._chemdraw_segments(
+    directions = crystalviz._multiple_bond_plane_directions(segments, bond_orders, delocalised)
+    rendered = crystalviz._chemdraw_segments(
         segments, bond_orders, {}, directions, bond_spacing=0.32, delocalised_edges=delocalised
     )
 
@@ -470,10 +471,10 @@ def check_two_color_dashes():
         (first, second, "C", "O" if second in (oxygen_a, oxygen_b) else "C")
         for first, second in bonds
     ]
-    edges = [CrystalViz._bond_edge_key(first, second) for first, second in bonds]
+    edges = [crystalviz._bond_edge_key(first, second) for first, second in bonds]
     delocalised = frozenset((edges[0], edges[1]))
     bond_orders = {edges[2]: 1}
-    rendered = CrystalViz._chemdraw_segments(
+    rendered = crystalviz._chemdraw_segments(
         segments,
         bond_orders,
         {},
@@ -505,7 +506,7 @@ def check_two_color_dashes():
     boundary = None
     for segment in dashes:
         first, second, element_a, element_b, _order, bond_mid = segment
-        halves = CrystalViz._color_half_segments(first, second, element_a, element_b, bond_mid)
+        halves = crystalviz._color_half_segments(first, second, element_a, element_b, bond_mid)
         if len(halves) == 2:
             split_dashes += 1
             boundary = [half for half in halves if half[0] == element_a][0][1][1]
@@ -563,8 +564,8 @@ def check_two_color_bond_objects():
         {"element": "O", "cart": oxygen_b, "covalent_radius": 0.66, "component": 0, "index": 2},
         {"element": "C", "cart": chain, "covalent_radius": 0.76, "component": 0, "index": 3},
     ]
-    CrystalViz._default_connectivity_pairs(scene, atoms, root)
-    CrystalViz._bond_objects(root, atoms, scene.cgn_connectivity_pairs)
+    crystalviz._default_connectivity_pairs(scene, atoms, root)
+    crystalviz._bond_objects(root, atoms, scene.cgn_connectivity_pairs)
     bpy.context.view_layer.update()
 
     def half_edges(element):
@@ -602,14 +603,14 @@ def check_two_color_bond_objects():
     # Recover the delocalised bonds as drawn (the spatial search kept one
     # orientation per edge, C end first for this synthetic structure).
     radii = {
-        CrystalViz._bond_point_key(atom["cart"]): float(atom.get("covalent_radius", 0.0))
+        crystalviz._bond_point_key(atom["cart"]): float(atom.get("covalent_radius", 0.0))
         for atom in atoms
     }
-    cache = CrystalViz._BOND_SPATIAL_CACHE
-    delocalised = CrystalViz._chemdraw_delocalised_edges(cache["segments"], radii)
+    cache = crystalviz._BOND_SPATIAL_CACHE
+    delocalised = crystalviz._chemdraw_delocalised_edges(cache["segments"], radii)
     bonds = []
     for first, second, element_a, element_b in cache["segments"]:
-        key = CrystalViz._bond_edge_key(first, second)
+        key = crystalviz._bond_edge_key(first, second)
         if key in delocalised and (element_a, element_b) in (("C", "O"), ("O", "C")):
             bonds.append((first, second) if element_a == "C" else (second, first))
     check(

@@ -25,9 +25,11 @@ from .blender.collections import (
 )
 from .blender.modifiers import _add_geometry_nodes_modifier, _set_modifier_input
 from .blender.objects import (
+    _apply_origin_offset,
     _ensure_shade_smooth,
     _ensure_structure_root_object,
     _link_structure_object,
+    _structure_origin_offset_display,
     _structure_root_object,
     _structure_world_matrix,
 )
@@ -286,6 +288,7 @@ from .style import _polyhedron_style_values, _unit_cell_values
 from .ui.addon import _CLASSES, register, unregister
 from .ui.ops import (
     CGN_OT_add_structure_root,
+    CGN_OT_center_structure_cog,
     CGN_OT_clear_polyhedra,
     CGN_OT_create_polyhedra,
     CGN_OT_create_polyhedra_selected,
@@ -358,6 +361,7 @@ __all__ = [
     "CGN_MT_fill",
     "CGN_MT_viewport",
     "CGN_OT_add_structure_root",
+    "CGN_OT_center_structure_cog",
     "CGN_OT_clear_polyhedra",
     "CGN_OT_create_polyhedra",
     "CGN_OT_create_polyhedra_selected",
@@ -389,6 +393,7 @@ __all__ = [
     "_AROMATIC_PLANARITY_MAX",
     "_AROMATIC_TORUS_SIZE_DEFAULT",
     "_AROMATIC_TORUS_WIDTH_DEFAULT",
+    "_apply_origin_offset",
     "_AXIS_OFFSETS",
     "_BALL_ATOM_VDW_FACTOR",
     "_BOND_COLOR_DEFAULT",
@@ -599,6 +604,7 @@ __all__ = [
     "_structure_atoms",
     "_structure_cache_key",
     "_structure_direction",
+    "_structure_origin_offset_display",
     "_structure_root_object",
     "_structure_scale_get",
     "_structure_scale_set",

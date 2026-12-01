@@ -219,6 +219,11 @@ class CGN_PT_transform(Panel):
         column.prop(empty, "rotation_euler", text="Rotate")
         layout.prop(scene, "cgn_structure_scale", text="Scale")
         layout.operator(
+            "cgn.center_structure_cog",
+            text="Centre on Centre of Gravity",
+            icon="PIVOT_CURSOR",
+        )
+        layout.operator(
             "cgn.reset_structure_transform",
             text="Reset Transform",
             icon="LOOP_BACK",

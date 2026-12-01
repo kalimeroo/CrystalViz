@@ -70,7 +70,7 @@ for a first run.
 
 ## Current status
 
-`pwsh tests/run_all.ps1` → 66/66 pass.
+`pwsh tests/run_all.ps1` → 67/67 pass.
 
 - `test_chemistry.py` covers the pure-Python perception module (`chemistry.py`,
   standard library only — it also runs under plain `python tests/test_chemistry.py`,
@@ -426,6 +426,21 @@ for a first run.
   the same Empty, its transform and the parenting of the recreated objects; and
   the View projections follow the Empty's rotation (along **a** stays on the
   rotated a axis) and re-centre on the transformed structure.
+
+- `test_center_cog.py` pins **Centre on Centre of Gravity**
+  (`cgn.center_structure_cog`, in the Structure Transform panel). The operator
+  never moves the atoms: the mean of the displayed atom cart positions
+  (Ångström) is stored as `cgn_origin_offset` on the structure collection and
+  every displayed object is re-homed by `-display_point(offset)` through its
+  location at the single `_link_structure_object` seam, so the controller
+  Empty's pivot (the gizmo, which the identity parent inverse welds the
+  children to) sits on the centre of gravity. The suite checks a fresh import
+  has no offset and unshifted locations, that centring stores the mean cart and
+  re-homes every object while the Empty itself stays put, that the gizmo pivot
+  lands on the COG and `_structure_view_center` matches the re-homed drawing,
+  that Fill and Grow rebuilds keep the stored offset and re-hom the recreated
+  objects, and that **Reset Transform** clears the offset and every object
+  location.
 
 - `test_view_projection.py` pins the View sub-panel's `cgn.view_along`
   operator: it points the 3D viewport down a crystallographic direction and

@@ -15,7 +15,9 @@ from mathutils import Vector
 from ..backends import _gemmi_worker
 from ..blender.collections import _active_root, _no_structure_message
 from ..blender.objects import (
+    _apply_origin_offset,
     _ensure_structure_root_object,
+    _structure_origin_offset_display,
     _structure_root_object,
     _structure_world_matrix,
 )
@@ -390,9 +392,12 @@ class _CGN_OT_select_atoms(Operator):
         self._drag_additive = False
         self._dragging = False
         matrix = _structure_world_matrix(root)
+        offset = _structure_origin_offset_display(root)
         projected = []
         for atom in self._atoms:
             point = Vector(_display_point(atom["cart"]))
+            if offset is not None:
+                point -= Vector(offset)
             if matrix is not None:
                 point = matrix @ point
             projected.append((point[0], point[1], point[2], 1.0))
@@ -1243,6 +1248,53 @@ class CGN_OT_reset_structure_transform(Operator):
         empty.rotation_euler = (0.0, 0.0, 0.0)
         empty.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
         empty.scale = (1.0, 1.0, 1.0)
+        if "cgn_origin_offset" in root:
+            del root["cgn_origin_offset"]
+        _apply_origin_offset(root)
         empty.update_tag(refresh={"OBJECT"})
         context.view_layer.update()
+        return {"FINISHED"}
+
+
+class CGN_OT_center_structure_cog(Operator):
+    """Put the gizmo pivot on the centre of gravity of the displayed atoms.
+
+    The atoms never move: their coordinates stay in the crystallographic
+    frame.  The centre of gravity (the mean of the displayed atom positions,
+    Angstrom) is stored as ``cgn_origin_offset`` on the structure collection
+    and every displayed object is re-homed by the negation of that offset, so
+    the controller Empty's pivot lands on the centre of gravity while the
+    frame the drawing lives in stays untouched.  Fill/Grow/Delete re-apply the
+    stored offset through ``_link_structure_object``, so the centring survives
+    a rebuild until Reset Transform clears it.
+    """
+
+    bl_idname = "cgn.center_structure_cog"
+    bl_label = "Centre on Centre of Gravity"
+
+    @classmethod
+    def poll(cls, context):
+        return _structure_root_object(_active_root(context.scene)) is not None
+
+    def execute(self, context):
+        root = _active_root(context.scene)
+        if _structure_root_object(root) is None:
+            self.report(
+                {"ERROR"},
+                _no_structure_message(context.scene, "centring on the centre of gravity"),
+            )
+            return {"CANCELLED"}
+        try:
+            atoms = _structure_atoms(root)
+        except (ValueError, TypeError) as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        if not atoms:
+            self.report({"ERROR"}, "The active structure contains no atoms to centre.")
+            return {"CANCELLED"}
+        cog = [sum(float(atom["cart"][axis]) for atom in atoms) / len(atoms) for axis in range(3)]
+        root["cgn_origin_offset"] = json.dumps(cog)
+        _apply_origin_offset(root)
+        context.view_layer.update()
+        self.report({"INFO"}, "The gizmo now sits on the centre of gravity.")
         return {"FINISHED"}

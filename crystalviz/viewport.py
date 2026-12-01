@@ -2,7 +2,7 @@
 
 from mathutils import Matrix, Vector
 
-from .blender.objects import _structure_world_matrix
+from .blender.objects import _structure_origin_offset_display, _structure_world_matrix
 from .constants import _display_point
 from .structure.tables import _structure_atoms
 from .structure.unit_cell import _cell_column, _cell_corner
@@ -40,6 +40,7 @@ def _structure_view_center(root):
     if not atoms:
         return None
     matrix = _structure_world_matrix(root)
+    offset = _structure_origin_offset_display(root)
     minimum = [None, None, None]
     maximum = [None, None, None]
     for atom in atoms:
@@ -47,6 +48,8 @@ def _structure_view_center(root):
         if not cart:
             continue
         point = _display_point(cart)
+        if offset is not None:
+            point = tuple(point[axis] - offset[axis] for axis in range(3))
         if matrix is not None:
             point = matrix @ Vector(point)
         for axis in range(3):

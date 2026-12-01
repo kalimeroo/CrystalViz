@@ -55,6 +55,7 @@ from ..structure.bonds import _update_aromatic_torus_style
 from ..structure.state import _invalidate_structure_cache
 from .ops import (
     CGN_OT_add_structure_root,
+    CGN_OT_center_structure_cog,
     CGN_OT_clear_polyhedra,
     CGN_OT_create_polyhedra,
     CGN_OT_create_polyhedra_selected,
@@ -123,6 +124,7 @@ _CLASSES = (
     CGN_OT_clear_polyhedra,
     CGN_OT_view_along,
     CGN_OT_add_structure_root,
+    CGN_OT_center_structure_cog,
     CGN_OT_reset_structure_transform,
     CGN_MT_fill,
     CGN_MT_viewport,

@@ -9,10 +9,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("multiple_bonds.cif")
 FAILURES = []
@@ -45,8 +46,8 @@ bpy.ops.cgn.import_cif(filepath=CIF)
 scene = bpy.context.scene
 scene.cgn_chemdraw = True
 root = bpy.data.collections.get(scene.cgn_active_structure)
-CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
-CrystalViz._rebuild_bonds(scene)
+crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+crystalviz._rebuild_bonds(scene)
 
 print(
     f"  after import: {len(bond_objects(root))} bond objects, "
@@ -78,7 +79,7 @@ for step in range(1, 4):
 
 # Force new aromatic rings into the scene: duplicate every instance one cell
 # over (a synthetic grow) and run the append-only bond path on the new atoms.
-sites, instances, cell_matrix, initial_count = CrystalViz._structure_tables(root)
+sites, instances, cell_matrix, initial_count = crystalviz._structure_tables(root)
 instances = list(instances)
 copy = [
     (int(instances[o]), int(instances[o + 1]) + 1, int(instances[o + 2]), int(instances[o + 3]))
@@ -86,13 +87,13 @@ copy = [
 ]
 for quad in copy:
     instances.extend(quad)
-old_atoms = CrystalViz._structure_atoms(root)
+old_atoms = crystalviz._structure_atoms(root)
 old_count = len(old_atoms)
-CrystalViz._set_instances(root, instances)
-atoms = CrystalViz._structure_atoms(root)
+crystalviz._set_instances(root, instances)
+atoms = crystalviz._structure_atoms(root)
 torus_before = len(torus_objects(root))
 entries_before = len(__import__("json").loads(torus_objects(root)[0]["cgn_aromatic_rings"]))
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
     atoms,
     scene.cgn_connectivity_pairs,
@@ -114,7 +115,7 @@ check(
     len(__import__("json").loads(torus_after[0]["cgn_aromatic_rings"])) > entries_before,
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

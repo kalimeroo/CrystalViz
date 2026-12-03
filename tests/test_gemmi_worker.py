@@ -4,6 +4,7 @@ Run with a Python that has gemmi installed:
     python test_gemmi_worker.py
 """
 
+import importlib.util
 import math
 import os
 import sys
@@ -11,11 +12,16 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (puts a gemmi build on sys.path)
-import _symmetry_disorder_fixture as _fixture
+import _env  # noqa: E402  (puts a gemmi build on sys.path)
+import _symmetry_disorder_fixture as _fixture  # noqa: E402
 
-sys.path.insert(0, _env.REPO_DIR)
-import gemmi_worker as gw
+# gemmi_worker.py is bpy-free by contract: load it from the package directory
+# rather than importing the package, whose __init__ needs bpy.
+_spec = importlib.util.spec_from_file_location(
+    "gemmi_worker", os.path.join(_env.PACKAGE_DIR, "gemmi_worker.py")
+)
+gw = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(gw)
 
 EXAMPLES = _env.CIF_DIR
 CIFS = {

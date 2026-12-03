@@ -10,11 +10,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 FAILURES = []
 
@@ -44,13 +45,13 @@ scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=_env.cif("Diamond.cif"))
 root = bpy.data.collections.get(scene.cgn_active_structure)
 check("setup: structure imported and linked", root is not None)
-check("linked structure is found", CrystalViz._active_root(scene) is root)
+check("linked structure is found", crystalviz._active_root(scene) is root)
 
 # ---- 1. unlinked collection must not be returned -------------------------
 scene.collection.children.unlink(root)
 check("collection survives in bpy.data (unlink, not delete)", root.name in bpy.data.collections)
 check("unlinked collection is still role=structure", root.get("cgn_role") == "structure")
-check("unlinked structure is rejected", CrystalViz._active_root(scene) is None)
+check("unlinked structure is rejected", crystalviz._active_root(scene) is None)
 
 before = atom_count(root)
 result, message = run_operator(bpy.ops.cgn.fill_cell)
@@ -68,7 +69,7 @@ check(
 
 # ---- 2. relinking restores it -------------------------------------------
 scene.collection.children.link(root)
-check("relinked structure is found again", CrystalViz._active_root(scene) is root)
+check("relinked structure is found again", crystalviz._active_root(scene) is root)
 result, message = run_operator(bpy.ops.cgn.fill_cell)
 check("operator works again", "FINISHED" in result, str(result))
 
@@ -77,22 +78,22 @@ scene.collection.children.unlink(root)
 container = bpy.data.collections.new("CGN_Test_Container")
 scene.collection.children.link(container)
 container.children.link(root)
-check("collection nested one level down is found", CrystalViz._active_root(scene) is root)
+check("collection nested one level down is found", crystalviz._active_root(scene) is root)
 deeper = bpy.data.collections.new("CGN_Test_Deep")
 container.children.link(deeper)
 deeper.children.link(root)
 container.children.unlink(root)  # keep only the two-levels-down copy
-check("collection nested two levels down is found", CrystalViz._active_root(scene) is root)
+check("collection nested two levels down is found", crystalviz._active_root(scene) is root)
 
 # ---- 4. a different scene must not see it -------------------------------
 other = bpy.data.scenes.new("CGN_Test_Other")
 other.cgn_active_structure = root.name
-check("other scene does not inherit the structure", CrystalViz._active_root(other) is None)
-check("original scene still resolves it", CrystalViz._active_root(scene) is root)
+check("other scene does not inherit the structure", crystalviz._active_root(other) is None)
+check("original scene still resolves it", crystalviz._active_root(scene) is root)
 
 # ---- 5. deleting the collection is still handled ------------------------
 bpy.data.collections.remove(root, do_unlink=True)
-check("deleted structure is rejected", CrystalViz._active_root(scene) is None)
+check("deleted structure is rejected", crystalviz._active_root(scene) is None)
 result, message = run_operator(bpy.ops.cgn.fill_cell)
 check("operator refuses after deletion", "CANCELLED" in result, str(result))
 check(

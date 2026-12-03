@@ -19,10 +19,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 scene = bpy.context.scene
@@ -63,7 +64,7 @@ root = bpy.data.collections.get(scene.cgn_active_structure)
 bpy.ops.cgn.rebuild_connectivity("INVOKE_DEFAULT")
 # Import (like a fill) displays atoms only; build the full bond set explicitly
 # so the grow below has bonds that Option B must preserve.
-CrystalViz._bond_objects(root, CrystalViz._structure_atoms(root), scene.cgn_connectivity_pairs)
+crystalviz._bond_objects(root, crystalviz._structure_atoms(root), scene.cgn_connectivity_pairs)
 bpy.context.view_layer.update()
 
 full_pairs = bond_pairs(root)
@@ -124,7 +125,7 @@ check(
 
 print()
 print("TOTAL FAILURES:", len(FAILURES))
-CrystalViz.unregister()
+crystalviz.unregister()
 if FAILURES:
     print("RESULT: FAIL")
     sys.exit(1)

@@ -16,11 +16,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 PAIRS = (("Ti", "O", 0.1, 3.0), ("O", "O", 0.5, 3.0))
@@ -38,7 +39,7 @@ def check(name, cond, detail=""):
 def import_brookite():
     scene = bpy.context.scene
     scene.cgn_hide_polyhedron_bonds = False
-    CrystalViz._cancel_all_debounce()
+    crystalviz._cancel_all_debounce()
     scene.cgn_connectivity_pairs.clear()
     scene.cgn_chemdraw = False
     bpy.ops.cgn.import_cif(filepath=os.path.join(CIF, "Brookite.cif"))
@@ -63,7 +64,7 @@ def ti_atoms(atoms):
 
 def set_hidden(scene, hidden):
     scene.cgn_hide_polyhedron_bonds = hidden
-    CrystalViz._flush_debounce()
+    crystalviz._flush_debounce()
     bpy.context.view_layer.update()
 
 
@@ -89,7 +90,7 @@ def segment_key(segment):
 
 def centre_points(atoms, indices):
     return [
-        tuple(float(value) for value in CrystalViz._display_point(atoms[index]["cart"]))
+        tuple(float(value) for value in crystalviz._display_point(atoms[index]["cart"]))
         for index in indices
     ]
 
@@ -114,7 +115,7 @@ def on_any_point(segment, points):
 def build_polyhedra(root, scene, atoms, centres=None):
     if centres is None:
         centres = ti_atoms(atoms)
-    built, _skipped = CrystalViz._build_polyhedra_objects(root, atoms, centres, scene)
+    built, _skipped = crystalviz._build_polyhedra_objects(root, atoms, centres, scene)
     bpy.context.view_layer.update()
     return built
 
@@ -129,9 +130,9 @@ def quad_of_atom(root, atom_index):
 print("\n=== A: toggle hides centre→ligand bonds only ===")
 scene = import_brookite()
 root = bpy.data.collections.get(scene.cgn_active_structure)
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 built = build_polyhedra(root, scene, atoms)
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 ti = ti_atoms(atoms)
 centres = centre_points(atoms, ti)
 
@@ -173,8 +174,8 @@ check(
 
 # ---- B: only displayed polyhedra mask their own spokes ---------------------
 print("\n=== B: a subset of polyhedra masks only its own spokes ===")
-CrystalViz._clear_polyhedra(root)
-CrystalViz._rebuild_bonds(scene)
+crystalviz._clear_polyhedra(root)
+crystalviz._rebuild_bonds(scene)
 bpy.context.view_layer.update()
 build_polyhedra(root, scene, atoms, [ti[0]])
 subset_centres = centre_points(atoms, [ti[0]])
@@ -209,10 +210,10 @@ print("\n=== D: created-after-toggle polyhedra are masked immediately ===")
 scene = import_brookite()
 root = bpy.data.collections.get(scene.cgn_active_structure)
 scene.cgn_hide_polyhedron_bonds = True
-CrystalViz._cancel_all_debounce()
-atoms = CrystalViz._structure_atoms(root)
+crystalviz._cancel_all_debounce()
+atoms = crystalviz._structure_atoms(root)
 build_polyhedra(root, scene, atoms)
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 created_centres = centre_points(atoms, ti_atoms(atoms))
 check(
     "D: no spoke is drawn right after creation",
@@ -225,7 +226,7 @@ check("D: the ligand–ligand bonds are still drawn", len(bond_segments(root, "O
 print("\n=== E: grown centres (without polyhedra) keep their bonds ===")
 bpy.ops.cgn.grow_further()
 bpy.context.view_layer.update()
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 grown_centres = displayed_centre_points(root, atoms)
 grown_o_ti = bond_segments(root, "O|TI")
 check(
@@ -243,12 +244,12 @@ check(
 print("\n=== F: ligand deletion while hidden keeps the mask in sync ===")
 scene = import_brookite()
 root = bpy.data.collections.get(scene.cgn_active_structure)
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 build_polyhedra(root, scene, atoms)
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 set_hidden(scene, True)
 
-search = CrystalViz._polyhedron_search(root, scene)
+search = crystalviz._polyhedron_search(root, scene)
 quad_of = {index: quad_of_atom(root, index) for index in range(len(atoms))}
 ligand_use = {}
 for centre in ti_atoms(atoms):
@@ -279,13 +280,13 @@ if ligand_atom is not None:
     new_instances = [
         value for offset, value in enumerate(instances) if (offset - offset % 4) != ligand_atom * 4
     ]
-    sites, _inst, cell_matrix, initial_count = CrystalViz._structure_tables(root)
-    new_atoms = CrystalViz._materialize_atoms(sites, cell_matrix, new_instances, initial_count)
-    CrystalViz._set_instances(root, new_instances)
+    sites, _inst, cell_matrix, initial_count = crystalviz._structure_tables(root)
+    new_atoms = crystalviz._materialize_atoms(sites, cell_matrix, new_instances, initial_count)
+    crystalviz._set_instances(root, new_instances)
     root["cgn_initial_count"] = initial_count
-    CrystalViz._rebuild_atom_objects(root, new_atoms)
-    CrystalViz._remap_polyhedra(root, [ligand_atom], new_atoms, scene, {removed_quad})
-    CrystalViz._bond_objects(root, new_atoms, scene.cgn_connectivity_pairs)
+    crystalviz._rebuild_atom_objects(root, new_atoms)
+    crystalviz._remap_polyhedra(root, [ligand_atom], new_atoms, scene, {removed_quad})
+    crystalviz._bond_objects(root, new_atoms, scene.cgn_connectivity_pairs)
     bpy.context.view_layer.update()
 
     current = displayed_centre_points(root, new_atoms)
@@ -330,7 +331,7 @@ check(
 )
 bpy.data.scenes.remove(probe_scene)
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

@@ -10,10 +10,11 @@ import time
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Nano.cif")
 scene = bpy.context.scene
@@ -23,18 +24,18 @@ t0 = time.perf_counter()
 bpy.ops.cgn.import_cif(filepath=CIF)
 import_s = time.perf_counter() - t0
 root = bpy.data.collections.get(scene.cgn_active_structure)
-n = CrystalViz._structure_atom_count(root)
+n = crystalviz._structure_atom_count(root)
 
-CrystalViz._invalidate_structure_cache()
+crystalviz._invalidate_structure_cache()
 t0 = time.perf_counter()
 for _ in range(5):
-    CrystalViz._invalidate_structure_cache()
-    CrystalViz._structure_atoms(root)
+    crystalviz._invalidate_structure_cache()
+    crystalviz._structure_atoms(root)
 uncached = (time.perf_counter() - t0) / 5
-CrystalViz._structure_atoms(root)
+crystalviz._structure_atoms(root)
 t0 = time.perf_counter()
 for _ in range(50):
-    CrystalViz._structure_atoms(root)
+    crystalviz._structure_atoms(root)
 cached = (time.perf_counter() - t0) / 50
 
 print(f"import={import_s * 1000:.0f} ms  atoms={n}")
@@ -44,6 +45,6 @@ print(
 )
 
 ok = n > 0 and cached < uncached / 5
-CrystalViz.unregister()
+crystalviz.unregister()
 print("RESULT:", "PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)

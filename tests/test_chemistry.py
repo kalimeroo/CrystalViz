@@ -6,14 +6,24 @@ No Blender, no gemmi: run them with either CPython or Blender's Python:
   blender --background --factory-startup --python tests/test_chemistry.py
 """
 
+import importlib.util
 import math
 import os
 import re
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import chemistry  # noqa: E402  (the add-on root is the package directory)
+# chemistry.py is bpy-free by contract, so it is loaded straight from the
+# package directory instead of importing the package (whose __init__ needs
+# bpy).  That also proves the module never touches Blender.
+_PACKAGE_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "crystalviz"
+)
+_spec = importlib.util.spec_from_file_location(
+    "chemistry", os.path.join(_PACKAGE_DIR, "chemistry.py")
+)
+chemistry = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(chemistry)
 
 CIF_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "CIF")
 

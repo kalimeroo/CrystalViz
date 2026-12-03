@@ -70,7 +70,7 @@ for a first run.
 
 ## Current status
 
-`pwsh tests/run_all.ps1` → 64/64 pass.
+`pwsh tests/run_all.ps1` → 68/68 pass.
 
 - `test_chemistry.py` covers the pure-Python perception module (`chemistry.py`,
   standard library only — it also runs under plain `python tests/test_chemistry.py`,
@@ -415,6 +415,33 @@ for a first run.
   general-position-anchor rejection (the false positive that used to swallow
   the Ca.cif solvent region), and both suites share the fixture in
   `tests/_symmetry_disorder_fixture.py`.
+- `test_structure_root.py` pins the structure root Empty: an import creates one
+  `CGN_Structure_Root` Empty in the structure collection and every displayed
+  object hangs on it with an identity parent inverse; translating, rotating and
+  uniformly scaling it moves the atoms, the view centre (`_structure_view_center`)
+  and the polyhedron scaffolds with it, while the polyhedron prototypes stay
+  unparented; the panel's single scale factor writes X = Y = Z (a non-uniform
+  scale is snapped to the mean by `_enforce_uniform_structure_scale`); **Reset
+  Transform** restores the imported placement; a Fill rebuild and a Grow keep
+  the same Empty, its transform and the parenting of the recreated objects; and
+  the View projections follow the Empty's rotation (along **a** stays on the
+  rotated a axis) and re-centre on the transformed structure.
+
+- `test_center_cog.py` pins **Centre on Centre of Gravity**
+  (`cgn.center_structure_cog`, in the Structure Transform panel). The operator
+  never moves the atoms: the mean of the displayed atom cart positions
+  (Ångström) is stored as `cgn_origin_offset` on the structure collection and
+  every displayed object is re-homed by `-display_point(offset)` through its
+  location at the single `_link_structure_object` seam, so the controller
+  Empty's pivot (the gizmo, which the identity parent inverse welds the
+  children to) sits on the centre of gravity. The suite checks a fresh import
+  has no offset and unshifted locations, that centring stores the mean cart and
+  re-homes every object while the Empty itself stays put, that the gizmo pivot
+  lands on the COG and `_structure_view_center` matches the re-homed drawing,
+  that Fill and Grow rebuilds keep the stored offset and re-hom the recreated
+  objects, and that **Reset Transform** clears the offset and every object
+  location.
+
 - `test_view_projection.py` pins the View sub-panel's `cgn.view_along`
   operator: it points the 3D viewport down a crystallographic direction and
   snaps it to orthographic projection (always). On `multiple_bonds.cif` the
@@ -432,6 +459,32 @@ for a first run.
   exact in both), each
   projection re-centres the viewport on the structure, and zero [0 0 0]
   direction / (0 0 0) plane are rejected without moving the view.
+
+- `test_package_layout.py` (runnable in plain CPython) pins the package split:
+  the facade (`crystalviz/__init__.py`) re-exports the union of the split
+  modules' top-level names with a sorted `__all__`, the runtime-rebound caches
+  (`_STRUCTURE_CACHE`, `_BOND_SPATIAL_CACHE`, `_POLY_SEARCH_CACHE`,
+  `_APPLYING_QUALITY`, plus the two `labels.py` state names `_LABELS_HANDLE` and
+  `_LABELS_CACHE`) and the `_clear_*_cache` helpers are never facade members,
+  `bl_info`/`register`/`unregister` are present, the bpy-free cores
+  (`chemistry.py`, `gemmi_worker.py`) import no `bpy`, each re-exported object
+  keeps its defining module (`__module__`), and every committed `dist/*.zip`
+  ships exactly the package walk + root files + one wheel (byte-for-byte equal
+  to a fresh build from `build_extension.py`).
+
+- `test_display_labels.py` pins the **Display labels** checkbox in the
+  CrystalViz panel (scene boolean `cgn_display_labels`): the property is
+  registered off by default, and toggling it registers/removes the single
+  `WindowManager.draw_cursor_add` handler (idempotent re-toggle, fresh handler
+  on re-enable, and `unregister()` tears the handler and the property down
+  while a re-register reinstates them — the handler is passive, so autosave
+  and the grow/delete selection modals are unaffected).  It also pins the pure
+  picking core `_hover_text` (no Blender data): the frontmost visible atom
+  within the pixel radius wins, the label formats round-trip (`label` verbatim
+  for grown instances, `source_label` for the initial import, element as the
+  last resort), a hidden element is never picked, equal-pixel atoms resolve by
+  depth, behind-the-camera homogeneous rows (`w <= 0`) are filtered before the
+  pick, and an empty projection yields no label.
 
 ## Ordered suites
 

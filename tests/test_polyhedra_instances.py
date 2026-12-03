@@ -15,10 +15,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -33,13 +34,13 @@ def check(name, cond, detail=""):
 scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-atoms0 = CrystalViz._structure_atoms(root)
-CrystalViz._default_connectivity_pairs(scene, atoms0)
+atoms0 = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms0)
 
 # Grow twice
 bpy.ops.cgn.grow_further()
 bpy.ops.cgn.grow_further()
-atoms2 = CrystalViz._structure_atoms(root)
+atoms2 = crystalviz._structure_atoms(root)
 ag_images = [a for a in atoms2 if str(a.get("element", "X")).upper() == "AG"]
 
 # Create polyhedra for Ag
@@ -144,7 +145,7 @@ check(
     f"{len(ag_instances)} instances",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 check("unregister OK", True)
 
 print()

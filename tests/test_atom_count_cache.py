@@ -18,10 +18,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 scene = bpy.context.scene
@@ -59,22 +60,24 @@ check(
 )
 
 # ---- draw helper must not parse JSON when scalar present ----
-_orig_loads = CrystalViz.json.loads
+# ``_structure_atom_count`` resolves ``json`` from the stdlib module (imported
+# by ``structure.tables``), so the probe patches ``json.loads`` itself.
+_orig_loads = json.loads
 
 
 def _boom(*a, **k):
     raise AssertionError("json.loads was called by _structure_atom_count")
 
 
-CrystalViz.json.loads = _boom
+json.loads = _boom
 try:
-    n = CrystalViz._structure_atom_count(root)
+    n = crystalviz._structure_atom_count(root)
     parse_free = True
 except AssertionError:
     parse_free = False
     n = -1
 finally:
-    CrystalViz.json.loads = _orig_loads
+    json.loads = _orig_loads
 check("_structure_atom_count reads scalar without json.loads", parse_free, f"n={n}")
 check("_structure_atom_count value correct", n == real_count(), f"{n} vs {real_count()}")
 
@@ -102,22 +105,22 @@ check(
 # ---- legacy fallback: no scalar -> parse once, correct ----
 saved = root.get("cgn_atom_count")
 del root["cgn_atom_count"]
-fallback = CrystalViz._structure_atom_count(root)
+fallback = crystalviz._structure_atom_count(root)
 check("legacy fallback counts instances", fallback == real_count(), f"{fallback} vs {real_count()}")
 root["cgn_atom_count"] = saved
 
 # ---- snapshot/rollback restores the scalar ----
-snap = CrystalViz._snapshot_structure_state(root, scene.cgn_connectivity_pairs)
+snap = crystalviz._snapshot_structure_state(root, scene.cgn_connectivity_pairs)
 check("snapshot captures cgn_atom_count", "cgn_atom_count" in snap["props"])
 root["cgn_atom_count"] = 999999  # mutate as a failed op might
-CrystalViz._rollback_structure_state(root, snap, scene, scene.cgn_connectivity_pairs)
+crystalviz._rollback_structure_state(root, snap, scene, scene.cgn_connectivity_pairs)
 check(
     "rollback restores cgn_atom_count",
     int(root.get("cgn_atom_count", -1)) == real_count(),
     f"scalar={root.get('cgn_atom_count')} real={real_count()}",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

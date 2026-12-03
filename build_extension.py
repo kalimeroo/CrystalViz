@@ -67,14 +67,14 @@ TARGET_PLATFORMS = ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"]
 # Distribution name on PyPI.
 _DIST = "gemmi"
 
-# Files from the add-on directory that go into every extension zip.
-_PACKAGE_FILES = [
-    "blender_manifest.toml",
-    "__init__.py",
-    "chemistry.py",
-    "gemmi_worker.py",
-    "README.md",
-]
+# The add-on is the ``crystalviz/`` package; the extension archive is that
+# package placed at the zip root, because Blender imports the zip root as the
+# add-on package (``bl_ext.<repo>.crystalviz``).  Shipping the package by walk
+# means a new module can never be forgotten from the archive.
+_PACKAGE_DIR = "crystalviz"
+
+# Files that live outside the package but belong at the zip root.
+_ZIP_ROOT_FILES = ["README.md"]
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _WHEELS_DIR = os.path.join(_HERE, "wheels")
@@ -251,6 +251,22 @@ def _read_manifest_text(platform):
     return "\n".join(out) + "\n"
 
 
+def package_files():
+    """Every file of the add-on package, as POSIX paths from its root."""
+    root = os.path.join(_HERE, _PACKAGE_DIR)
+    if not os.path.isdir(root):
+        raise SystemExit(f"error: missing package directory '{_PACKAGE_DIR}/'.")
+    found = []
+    for base, dirs, files in os.walk(root):
+        dirs[:] = sorted(name for name in dirs if name != "__pycache__")
+        for name in sorted(files):
+            if name.endswith((".pyc", ".pyo")):
+                continue
+            path = os.path.join(base, name)
+            found.append(os.path.relpath(path, root).replace(os.sep, "/"))
+    return found
+
+
 def build(args):
     os.makedirs(_DIST_DIR, exist_ok=True)
     if not os.path.isdir(_WHEELS_DIR):
@@ -284,9 +300,10 @@ def build(args):
         zip_path = os.path.join(_DIST_DIR, zip_name)
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("blender_manifest.toml", manifest_text)
-            for name in _PACKAGE_FILES:
-                if name == "blender_manifest.toml":
-                    continue
+            for relative in package_files():
+                source = os.path.join(_HERE, _PACKAGE_DIR, relative)
+                zf.write(source, relative)
+            for name in _ZIP_ROOT_FILES:
                 path = os.path.join(_HERE, name)
                 if os.path.isfile(path):
                     zf.write(path, name)

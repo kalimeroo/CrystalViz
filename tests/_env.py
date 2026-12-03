@@ -2,8 +2,9 @@
 
 Blender runs these with its own bundled CPython, which does not see the add-on
 package or gemmi unless they are placed on ``sys.path``.  Import this module
-*before* ``import CrystalViz``: it puts the add-on parent directory and a gemmi
-build on ``sys.path`` and exposes the repo-relative paths.
+*before* ``import crystalviz``: it puts the repo root (the parent of the
+``crystalviz/`` package) and a gemmi build on ``sys.path`` and exposes the
+repo-relative paths.
 
 gemmi resolution order:
   1. ``CRYSTALVIZ_GEMMI_DIR`` environment variable (a directory containing the
@@ -21,7 +22,7 @@ import zipfile
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR = os.path.dirname(TESTS_DIR)
-ADDON_PARENT = os.path.dirname(REPO_DIR)
+PACKAGE_DIR = os.path.join(REPO_DIR, "crystalviz")
 CIF_DIR = os.path.join(REPO_DIR, "CIF")
 GEMMI_LOCAL = os.path.join(TESTS_DIR, "_gemmi")
 
@@ -54,7 +55,7 @@ def _gemmi_dir():
 
 
 GEMMI_DIR = _gemmi_dir()
-for _path in (GEMMI_DIR, ADDON_PARENT):
+for _path in (GEMMI_DIR, REPO_DIR):
     if _path and _path not in sys.path:
         sys.path.insert(0, _path)
 

@@ -20,10 +20,11 @@ import time
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 scene = bpy.context.scene
@@ -64,11 +65,11 @@ def rev(root):
 
 # ---- cache identity ----
 print("=== cache hits ===")
-s1, i1, m1, c1 = CrystalViz._structure_tables(root)
-s2, i2, m2, c2 = CrystalViz._structure_tables(root)
+s1, i1, m1, c1 = crystalviz._structure_tables(root)
+s2, i2, m2, c2 = crystalviz._structure_tables(root)
 check("_structure_tables returns identical cached objects", s1 is s2 and i1 is i2 and m1 is m2)
-a1 = CrystalViz._structure_atoms(root)
-a2 = CrystalViz._structure_atoms(root)
+a1 = crystalviz._structure_atoms(root)
+a2 = crystalviz._structure_atoms(root)
 check("_structure_atoms returns identical cached object", a1 is a2)
 check("cached atoms match instance count", len(a1) == len(i1) // 4, f"{len(a1)} vs {len(i1) // 4}")
 
@@ -79,14 +80,14 @@ bpy.ops.cgn.fill_cell("INVOKE_DEFAULT")
 root = bpy.data.collections.get(scene.cgn_active_structure)
 bpy.context.view_layer.update()
 check("fill bumped cgn_revision", rev(root) > rev_before, f"{rev_before}->{rev(root)}")
-s, inst, mat, ic = CrystalViz._structure_tables(root)
+s, inst, mat, ic = crystalviz._structure_tables(root)
 st_sites, st_inst, st_mat, st_ic = stored_tables(root)
 check(
     "fill cache matches stored instances",
     inst == st_inst,
     f"cached={len(inst) // 4} stored={len(st_inst) // 4}",
 )
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 check("fill cached atoms match stored count", len(atoms) == len(st_inst) // 4)
 
 # ---- grow bumps revision and refreshes ----
@@ -95,7 +96,7 @@ rev_before = rev(root)
 bpy.ops.cgn.grow_further("INVOKE_DEFAULT", all_atoms=False)
 bpy.context.view_layer.update()
 check("grow bumped cgn_revision", rev(root) > rev_before, f"{rev_before}->{rev(root)}")
-inst = CrystalViz._structure_tables(root)[1]
+inst = crystalviz._structure_tables(root)[1]
 check(
     "grow cache matches stored instances",
     inst == stored_tables(root)[1],
@@ -104,14 +105,14 @@ check(
 
 # ---- polyhedron ligand additions must not mutate the cached list ----
 print("\n=== polyhedra ligand additions ===")
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 ti = [i for i, a in enumerate(atoms) if str(a.get("element", "X")).upper() == "TI"]
-before_inst = CrystalViz._structure_tables(root)[1]
+before_inst = crystalviz._structure_tables(root)[1]
 snapshot_copy = list(before_inst)  # what the cache list should still look like pre-op
-built, skipped = CrystalViz._build_polyhedra_objects(root, atoms, ti, scene)
+built, skipped = crystalviz._build_polyhedra_objects(root, atoms, ti, scene)
 bpy.context.view_layer.update()
 check("polyhedra built", built > 0, f"built={built}")
-after_inst = CrystalViz._structure_tables(root)[1]
+after_inst = crystalviz._structure_tables(root)[1]
 check(
     "polyhedra cache matches stored instances",
     after_inst == stored_tables(root)[1],
@@ -126,13 +127,13 @@ check(
 
 # ---- rollback bumps revision ----
 print("\n=== rollback ===")
-snap = CrystalViz._snapshot_structure_state(root, scene.cgn_connectivity_pairs)
+snap = crystalviz._snapshot_structure_state(root, scene.cgn_connectivity_pairs)
 rev_before = rev(root)
-CrystalViz._set_instances(root, list(CrystalViz._structure_tables(root)[1]) + [0, 0, 0, 0])
+crystalviz._set_instances(root, list(crystalviz._structure_tables(root)[1]) + [0, 0, 0, 0])
 check("_set_instances bumped revision", rev(root) > rev_before, f"{rev_before}->{rev(root)}")
-CrystalViz._rollback_structure_state(root, snap, scene, scene.cgn_connectivity_pairs)
+crystalviz._rollback_structure_state(root, snap, scene, scene.cgn_connectivity_pairs)
 check("rollback bumped revision again", rev(root) > rev_before)
-data_after = CrystalViz._structure_tables(root)[1]
+data_after = crystalviz._structure_tables(root)[1]
 check(
     "rollback cache matches restored instances",
     data_after == stored_tables(root)[1],
@@ -143,32 +144,32 @@ check(
 print("\n=== legacy ===")
 saved_sites = root["cgn_sites"]
 del root["cgn_sites"]
-CrystalViz._invalidate_structure_cache()
+crystalviz._invalidate_structure_cache()
 try:
-    CrystalViz._structure_tables(root)
+    crystalviz._structure_tables(root)
     legacy_ok = False
 except ValueError as exc:
     legacy_ok = "older version" in str(exc)
 check("missing site table raises legacy error", legacy_ok)
 root["cgn_sites"] = saved_sites
-CrystalViz._invalidate_structure_cache()
+crystalviz._invalidate_structure_cache()
 
 # ---- rough speed check on a larger CIF ----
 print("\n=== speed (multiple_bonds.cif) ===")
 bpy.ops.cgn.import_cif(filepath=os.path.join(CIF, "multiple_bonds.cif"))
 big = bpy.data.collections.get(scene.cgn_active_structure)
 bpy.context.view_layer.update()
-n = len(CrystalViz._structure_tables(big)[1]) // 4
-CrystalViz._invalidate_structure_cache()
+n = len(crystalviz._structure_tables(big)[1]) // 4
+crystalviz._invalidate_structure_cache()
 t0 = time.perf_counter()
 for _ in range(10):
-    CrystalViz._invalidate_structure_cache()
-    CrystalViz._structure_atoms(big)
+    crystalviz._invalidate_structure_cache()
+    crystalviz._structure_atoms(big)
 uncached = time.perf_counter() - t0
-CrystalViz._structure_atoms(big)  # prime cache
+crystalviz._structure_atoms(big)  # prime cache
 t0 = time.perf_counter()
 for _ in range(10):
-    CrystalViz._structure_atoms(big)
+    crystalviz._structure_atoms(big)
 cached = time.perf_counter() - t0
 print(
     f"  atoms={n}  uncached={uncached * 1000:.2f} ms  cached={cached * 1000:.2f} ms  "
@@ -180,7 +181,7 @@ check(
     f"{uncached * 1000:.2f}ms -> {cached * 1000:.2f}ms",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

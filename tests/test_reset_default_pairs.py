@@ -16,11 +16,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 FAILURES = []
@@ -45,7 +46,7 @@ def pair_windows():
 
 def import_structure(name):
     scene = bpy.context.scene
-    CrystalViz._cancel_all_debounce()
+    crystalviz._cancel_all_debounce()
     scene.cgn_model = "BALL_STICK"
     scene.cgn_chemdraw = False
     scene.cgn_connectivity_pairs.clear()
@@ -114,15 +115,15 @@ check(
     bool(charges) and bool(ionic) and bool(metals),
     f"charges={sorted(charges)} metals={sorted(metals)}",
 )
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 radii = {str(a.get("element", "X")).upper(): float(a.get("covalent_radius", 0.75)) for a in atoms}
 expected = {}
 for element_a in sorted(set(radii)):
     for element_b in sorted(set(radii))[sorted(set(radii)).index(element_a) :]:
-        expected[(element_a, element_b)] = CrystalViz._default_pair_window(
+        expected[(element_a, element_b)] = crystalviz._default_pair_window(
             element_a, element_b, radii, charges, metals, ionic
         )
-CrystalViz._default_connectivity_pairs(bpy.context.scene, atoms, root=root)
+crystalviz._default_connectivity_pairs(bpy.context.scene, atoms, root=root)
 via_reset = pair_windows()
 for key, (low, high) in expected.items():
     got = via_reset.get(key)
@@ -134,7 +135,7 @@ for key, (low, high) in expected.items():
 
 # The whole point: the ionic default disagrees with the covalent-only default,
 # so the old (chemistry-less) reset was wrong for this structure.
-covalent = CrystalViz._default_pair_window("CU", "S", radii, {}, set(), {})
+covalent = crystalviz._default_pair_window("CU", "S", radii, {}, set(), {})
 check(
     "B: ionic differs from covalent for Cu-S (the bug's root)",
     not (
@@ -151,18 +152,18 @@ bare = import_structure("Chalco.cif")
 for prop in ("cgn_atom_charges", "cgn_ionic_radii", "cgn_metal_elements"):
     if prop in bare:
         del bare[prop]
-CrystalViz._default_connectivity_pairs(
-    bpy.context.scene, CrystalViz._structure_atoms(bare), root=bare
+crystalviz._default_connectivity_pairs(
+    bpy.context.scene, crystalviz._structure_atoms(bare), root=bare
 )
 covalent_windows = pair_windows()
 exp_covalent = {}
 radii_c = {
     str(a.get("element", "X")).upper(): float(a.get("covalent_radius", 0.75))
-    for a in CrystalViz._structure_atoms(bare)
+    for a in crystalviz._structure_atoms(bare)
 }
 for element_a in sorted(set(radii_c)):
     for element_b in sorted(set(radii_c))[sorted(set(radii_c)).index(element_a) :]:
-        exp_covalent[(element_a, element_b)] = CrystalViz._default_pair_window(
+        exp_covalent[(element_a, element_b)] = crystalviz._default_pair_window(
             element_a, element_b, radii_c, {}, set(), {}
         )
 all_cov = set(covalent_windows) == set(exp_covalent) and all(
@@ -179,7 +180,7 @@ check("C: a chemistry-less root uses the covalent fallback", all_cov, f"got={cov
 # table, which still holds every element after instances are deleted.
 print("\n=== D: reset keeps every pair after atoms are deleted ===")
 scene = bpy.context.scene
-CrystalViz._cancel_all_debounce()
+crystalviz._cancel_all_debounce()
 scene.cgn_connectivity_pairs.clear()
 bpy.ops.cgn.import_cif(filepath=os.path.join(CIF, "Ag2Cr2O7.cif"))
 root_d = bpy.data.collections.get(scene.cgn_active_structure)
@@ -190,14 +191,14 @@ check(
     f"pairs={sorted(import_windows_d)}",
 )
 
-sites_d, instances_d, _cell_d, _initial_d = CrystalViz._structure_tables(root_d)
+sites_d, instances_d, _cell_d, _initial_d = crystalviz._structure_tables(root_d)
 ag_sites = {i for i, s in enumerate(sites_d) if str(s.get("element", "X")).upper() == "AG"}
 ag_instances = []
 for _off in range(0, len(instances_d) - len(instances_d) % 4, 4):
     if int(instances_d[_off]) in ag_sites:
         ag_instances.extend(instances_d[_off : _off + 4])
-CrystalViz._set_instances(root_d, ag_instances)
-remaining = CrystalViz._structure_atoms(root_d)
+crystalviz._set_instances(root_d, ag_instances)
+remaining = crystalviz._structure_atoms(root_d)
 check(
     "D: only Ag atoms remain",
     {str(a.get("element", "X")).upper() for a in remaining} == {"AG"},
@@ -261,13 +262,13 @@ print("\n=== F: metal-metal cap in compounds ===")
 def radii_of(root):
     return {
         str(atom.get("element", "X")).upper(): float(atom.get("covalent_radius", 0.75))
-        for atom in CrystalViz._structure_atoms(root)
+        for atom in crystalviz._structure_atoms(root)
     }
 
 
 def plain_window(radii, element):
     reference = radii[element] * 2.0
-    return min(CrystalViz._BOND_MAX_SCALE * reference, reference + CrystalViz._BOND_MAX_SLACK)
+    return min(crystalviz._BOND_MAX_SCALE * reference, reference + crystalviz._BOND_MAX_SLACK)
 
 
 root_f = import_brookite()
@@ -276,7 +277,7 @@ radii_f = radii_of(root_f)
 ti_ti = windows_f.get(("TI", "TI"))
 check(
     "F: compound Ti-Ti is capped at 0.85 x the covalent sum",
-    ti_ti is not None and close(ti_ti[1], CrystalViz._BOND_METAL_CAP_SCALE * radii_f["TI"] * 2.0),
+    ti_ti is not None and close(ti_ti[1], crystalviz._BOND_METAL_CAP_SCALE * radii_f["TI"] * 2.0),
     f"got={ti_ti} plain={plain_window(radii_f, 'TI'):.2f}",
 )
 check(
@@ -295,7 +296,7 @@ check(
     f"got={cu_cu} expect={plain_window(radii_cu, 'CU'):.2f}",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

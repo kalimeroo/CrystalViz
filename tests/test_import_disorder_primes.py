@@ -29,10 +29,11 @@ import tempfile
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF_TEXT = """\
 data_akquab_subset
@@ -128,25 +129,25 @@ def main():
     check("no prime-labelled site survives the import", not primed, str(primed))
     check(
         "ASU holds only the first disorder component",
-        CrystalViz._structure_atom_count(root) == EXPECTED_ATOMS,
-        str(CrystalViz._structure_atom_count(root)),
+        crystalviz._structure_atom_count(root) == EXPECTED_ATOMS,
+        str(crystalviz._structure_atom_count(root)),
     )
 
     # Fill (asymmetric unit) then bond, like the reported sequence.
     bpy.ops.cgn.fill_asu()
-    atoms = CrystalViz._structure_atoms(root)
-    CrystalViz._default_connectivity_pairs(scene, atoms)
-    CrystalViz._rebuild_bonds(scene)
+    atoms = crystalviz._structure_atoms(root)
+    crystalviz._default_connectivity_pairs(scene, atoms)
+    crystalviz._rebuild_bonds(scene)
     check("fill keeps the first disorder component", len(atoms) == EXPECTED_ATOMS, str(len(atoms)))
 
     root_id = root.get("cgn_instance_id", root.name)
-    segments = CrystalViz._drawn_segments_for(root_id)
+    segments = crystalviz._drawn_segments_for(root_id)
     check("the filled structure drew bonds", bool(segments), str(len(segments)))
 
-    radii = {CrystalViz._bond_point_key(atom["cart"]): atom["covalent_radius"] for atom in atoms}
-    orders = CrystalViz._chemdraw_bond_orders(segments, radii)
-    elements, edges, _lengths, _points = CrystalViz._chemdraw_graph(segments, radii)
-    rings = CrystalViz._chemistry().aromatic_rings(elements, edges, orders, detail=True)
+    radii = {crystalviz._bond_point_key(atom["cart"]): atom["covalent_radius"] for atom in atoms}
+    orders = crystalviz._chemdraw_bond_orders(segments, radii)
+    elements, edges, _lengths, _points = crystalviz._chemdraw_graph(segments, radii)
+    rings = crystalviz._chemistry().aromatic_rings(elements, edges, orders, detail=True)
     check(
         "the thiophene five-ring is perceived as aromatic",
         len(rings) == 1 and len(next(iter(rings)).nodes) == 5,
@@ -186,11 +187,11 @@ def main():
     )
     check(
         "ASU holds every naming-convention atom",
-        CrystalViz._structure_atom_count(naming_root) == EXPECTED_NAMING_ATOMS,
-        str(CrystalViz._structure_atom_count(naming_root)),
+        crystalviz._structure_atom_count(naming_root) == EXPECTED_NAMING_ATOMS,
+        str(crystalviz._structure_atom_count(naming_root)),
     )
 
-    CrystalViz.unregister()
+    crystalviz.unregister()
     print()
     print("TOTAL FAILURES:", len(FAILURES))
     print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

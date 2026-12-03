@@ -132,30 +132,27 @@ def _project_for_hover(coords, coords_key, matrix, width, height):
 def _cursor_region_point(xy):
     """Resolve the cursor draw-callback position to a VIEW_3D region.
 
-    The coordinates handed to ``draw_cursor_add`` callbacks are not documented
-    as window- or region-relative, so treat them as region-relative first and
-    fall back to subtracting the region origin (the window interpretation)
-    when no region matches.  Returns ``(area, region, point)`` or three
+    ``draw_cursor_add`` callbacks receive the mouse position in the window
+    coordinate space of an event (the same space as ``event.mouse_x`` /
+    ``event.mouse_y``), so the region-relative point is ``xy`` minus the
+    region's window origin — exactly the conversion the selection modal uses
+    in ``_region_mouse``.  Returns ``(area, region, point)`` or three
     ``None`` when the cursor is not over a 3D window region.
     """
     screen = getattr(bpy.context, "screen", None)
     if screen is None:
         return None, None, None
-    windows = []
+    x = float(xy[0])
+    y = float(xy[1])
     for area in screen.areas:
         if getattr(area, "type", "") != "VIEW_3D":
             continue
         for region in area.regions:
             if getattr(region, "type", "") != "WINDOW":
                 continue
-            windows.append((area, region))
-            point = (float(xy[0]), float(xy[1]))
+            point = (x - float(region.x), y - float(region.y))
             if 0 <= point[0] < region.width and 0 <= point[1] < region.height:
                 return area, region, point
-    for area, region in windows:
-        point = (float(xy[0]) - region.x, float(xy[1]) - region.y)
-        if 0 <= point[0] < region.width and 0 <= point[1] < region.height:
-            return area, region, point
     return None, None, None
 
 
@@ -220,14 +217,28 @@ def _draw_label(text, point, region):
     blf.draw(font_id, text)
 
 
-def _draw_cursor_cb(*args, xy):
-    """Draw-cursor callback: show the hovered atom's label when ticked on."""
-    context = bpy.context
-    if context is None or context.scene is None:
+def _draw_cursor_cb(*args):
+    """Draw-cursor callback: show the hovered atom's label when ticked on.
+
+    ``WindowManager.draw_cursor_add`` invokes the callback with the registered
+    positional ``args`` followed by the mouse position tuple ``(x, y)`` in
+    window coordinates (bpy_rna_draw.cc ``cb_wm_cursor_draw`` appends it
+    positionally), so ``*args`` is the correct shape — a keyword-only
+    parameter would raise ``TypeError`` on every draw.
+    """
+    if not args:
         return
-    if not getattr(context.scene, "cgn_display_labels", False):
+    xy = args[-1]
+    # ``bpy.context`` attribute access can itself raise in transient states
+    # (window teardown, no active scene), and this callback's exceptions are
+    # swallowed by Blender's draw bridge — so guard every attribute read.
+    context = getattr(bpy, "context", None)
+    scene = getattr(context, "scene", None) if context is not None else None
+    if scene is None:
         return
-    root = _active_root(context.scene)
+    if not getattr(scene, "cgn_display_labels", False):
+        return
+    root = _active_root(scene)
     if root is None:
         return
     area, region, point = _cursor_region_point(xy)

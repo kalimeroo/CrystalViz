@@ -7,8 +7,10 @@ and the grow/delete selection modals are untouched.  This suite pins the
 property lifecycle (register/unregister, toggle on/off, idempotence) and the
 pure picking core ``_hover_text``: nearest-atom within the pixel radius, the
 label formats (grown ``label``, initial ``source_label``, element fallback),
-hidden atoms never picked, the frontmost atom winning at equal pixels, and the
-behind-the-camera rows filtered out before the pick.
+hidden atoms never picked, the frontmost atom winning at equal pixels, the
+behind-the-camera rows filtered out before the pick, and the draw-cursor
+callback accepting its mouse tuple positionally (a keyword-only parameter
+would raise on every draw and Blender swallows the exception).
 
 Run headless:
   blender --background --factory-startup --python test_display_labels.py
@@ -191,6 +193,30 @@ check(
     crystalviz._atom_label({"element": "Fe"}) == "Fe",
     repr(crystalviz._atom_label({"element": "Fe"})),
 )
+
+# ---- 5: the draw-cursor callback accepts the mouse positionally -------------
+print("\n=== draw-cursor callback signature ===")
+# ``WindowManager.draw_cursor_add`` appends the mouse tuple ``(x, y)`` as a
+# positional final argument (bpy_rna_draw.cc ``cb_wm_cursor_draw``), so a
+# keyword-only ``xy`` parameter raises ``TypeError`` on every draw — and Blender
+# swallows draw-callback exceptions, so nothing is ever painted.  Pin the
+# positional contract here; the headless run cannot fire the draw loop itself.
+try:
+    crystalviz.labels._draw_cursor_cb((10, 10))
+    raises = None
+except TypeError as exc:
+    raises = str(exc)
+check(
+    "positional mouse tuple is accepted",
+    raises is None,
+    raises,
+)
+try:
+    crystalviz.labels._draw_cursor_cb()
+    raises = None
+except TypeError as exc:
+    raises = str(exc)
+check("a bare call (no mouse) is tolerated", raises is None, raises)
 
 print()
 print("TOTAL FAILURES:", len(FAILURES))

@@ -45,6 +45,8 @@ MUTABLE = {
     "_BOND_SPATIAL_CACHE",  # rebound by structure.bonds
     "_POLY_SEARCH_CACHE",  # rebound by structure.polyhedra.search
     "_APPLYING_QUALITY",  # rebound by ui.props
+    "_LABELS_HANDLE",  # rebound by labels (draw-cursor handler)
+    "_LABELS_CACHE",  # rebound by labels (hover projection caches)
 }
 
 # ------------------------------------------------------------------ facade map
@@ -112,6 +114,8 @@ for name in sorted(MUTABLE):
         "_BOND_SPATIAL_CACHE": "crystalviz.structure.bonds",
         "_POLY_SEARCH_CACHE": "crystalviz.structure.polyhedra.search",
         "_APPLYING_QUALITY": "crystalviz.ui.props",
+        "_LABELS_HANDLE": "crystalviz.labels",
+        "_LABELS_CACHE": "crystalviz.labels",
     }[name]
     check(f"{name} reachable through {target}", hasattr(sys.modules[target], name))
 

@@ -84,6 +84,7 @@ class CGN_PT_panel(Panel):
                 text=f"Atoms: {_structure_atom_count(root)}",
                 icon="MESH_UVSPHERE",
             )
+            layout.prop(context.scene, "cgn_display_labels", text="Display Labels")
         else:
             layout.label(
                 text="Re-import this CIF (old structure format).",

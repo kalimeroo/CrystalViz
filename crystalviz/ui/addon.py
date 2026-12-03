@@ -32,6 +32,7 @@ from ..handlers import (
     _orient_ortep_for_render,
     _sync_ortep_view_timer_after_load,
 )
+from ..labels import _remove_labels_handler, _update_display_labels
 from ..ortep import (
     _stop_ortep_view_timer,
     _sync_ortep_view_timer,
@@ -189,6 +190,12 @@ def register():
         description="Show hydrogen atoms and their bonds",
         default=True,
         update=_update_show_hydrogens,
+    )
+    bpy.types.Scene.cgn_display_labels = BoolProperty(
+        name="Display Labels",
+        description="Show the label of the hovered atom in the 3D Viewport",
+        default=False,
+        update=_update_display_labels,
     )
     bpy.types.Scene.cgn_hide_polyhedron_bonds = BoolProperty(
         name="Hide Bonds Inside Polyhedra",
@@ -411,6 +418,7 @@ def register():
 def unregister():
     _cancel_all_debounce()
     _invalidate_structure_cache()
+    _remove_labels_handler()
     _stop_ortep_view_timer()
     if _orient_ortep_for_render in bpy.app.handlers.render_pre:
         bpy.app.handlers.render_pre.remove(_orient_ortep_for_render)
@@ -446,6 +454,7 @@ def unregister():
     del bpy.types.Scene.cgn_atom_subdivisions
     del bpy.types.Scene.cgn_bond_resolution
     del bpy.types.Scene.cgn_show_hydrogens
+    del bpy.types.Scene.cgn_display_labels
     del bpy.types.Scene.cgn_hide_polyhedron_bonds
     del bpy.types.Scene.cgn_active_structure
     del bpy.types.Scene.cgn_structure_scale

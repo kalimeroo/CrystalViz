@@ -70,7 +70,7 @@ for a first run.
 
 ## Current status
 
-`pwsh tests/run_all.ps1` → 67/67 pass.
+`pwsh tests/run_all.ps1` → 68/68 pass.
 
 - `test_chemistry.py` covers the pure-Python perception module (`chemistry.py`,
   standard library only — it also runs under plain `python tests/test_chemistry.py`,
@@ -464,12 +464,27 @@ for a first run.
   the facade (`crystalviz/__init__.py`) re-exports the union of the split
   modules' top-level names with a sorted `__all__`, the runtime-rebound caches
   (`_STRUCTURE_CACHE`, `_BOND_SPATIAL_CACHE`, `_POLY_SEARCH_CACHE`,
-  `_APPLYING_QUALITY`) and the `_clear_*_cache` helpers are never facade members,
+  `_APPLYING_QUALITY`, plus the two `labels.py` state names `_LABELS_HANDLE` and
+  `_LABELS_CACHE`) and the `_clear_*_cache` helpers are never facade members,
   `bl_info`/`register`/`unregister` are present, the bpy-free cores
   (`chemistry.py`, `gemmi_worker.py`) import no `bpy`, each re-exported object
   keeps its defining module (`__module__`), and every committed `dist/*.zip`
   ships exactly the package walk + root files + one wheel (byte-for-byte equal
   to a fresh build from `build_extension.py`).
+
+- `test_display_labels.py` pins the **Display labels** checkbox in the
+  CrystalViz panel (scene boolean `cgn_display_labels`): the property is
+  registered off by default, and toggling it registers/removes the single
+  `WindowManager.draw_cursor_add` handler (idempotent re-toggle, fresh handler
+  on re-enable, and `unregister()` tears the handler and the property down
+  while a re-register reinstates them — the handler is passive, so autosave
+  and the grow/delete selection modals are unaffected).  It also pins the pure
+  picking core `_hover_text` (no Blender data): the frontmost visible atom
+  within the pixel radius wins, the label formats round-trip (`label` verbatim
+  for grown instances, `source_label` for the initial import, element as the
+  last resort), a hidden element is never picked, equal-pixel atoms resolve by
+  depth, behind-the-camera homogeneous rows (`w <= 0`) are filtered before the
+  pick, and an empty projection yields no label.
 
 ## Ordered suites
 

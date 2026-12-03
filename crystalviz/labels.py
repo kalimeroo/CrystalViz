@@ -6,12 +6,16 @@ handler.  The handler is called every time the VIEW_3D window region's cursor
 is drawn, so it tracks the mouse without a modal operator: autosave keeps
 running and the grow/delete selection modals stay untouched.
 
-Each draw resolves the mouse position to a region-relative point, re-uses the
-structure's atom projections from a small cache (keyed on the structure
-identity + world transform + camera matrix), and lets ``_click_candidate`` pick
-the frontmost visible atom within a pixel radius.  That atom's label (already
-stored on grown instances, or the site's source label for the initial import)
-is drawn next to the cursor with ``blf`` over a translucent quad.
+Each draw resolves the mouse position to a region-relative point from the
+window-space coordinates, re-uses the structure's world-space atom points from
+a small cache (keyed on the structure identity + world transform + COG offset
+— the camera-independent part), and projects them against the *live*
+`context.region_data.perspective_matrix` of the region Blender is actually
+drawing for the cursor, so a viewport move can never reuse a stale camera.
+``_click_candidate`` then picks the frontmost visible atom within a pixel
+radius, and that atom's label (already stored on grown instances, or the
+site's source label for the initial import) is drawn next to the cursor with
+``blf`` over a translucent quad.
 
 The picking core (``_hover_text``) is pure NumPy and unit-testable headless.
 """
@@ -36,7 +40,7 @@ _LABELS_CURSOR_OFFSET = 14.0
 _LABELS_BG_COLOR = (0.04, 0.04, 0.06, 0.62)
 _LABELS_TEXT_COLOR = (1.0, 1.0, 1.0, 1.0)
 
-# Runtime state: the registered draw-cursor handle and the projection caches.
+# Runtime state: the registered draw-cursor handle and the world-coords cache.
 # These are rebound at runtime and deliberately never re-exported on the
 # facade (see the MUTABLE set in tests/test_package_layout.py).
 _LABELS_HANDLE = None
@@ -89,7 +93,10 @@ def _labels_world_coords(root, atoms):
     is re-homed by the origin offset and world-transformed by the structure
     root Empty.  The key covers the structure identity/revision, the Empty's
     current matrix and the offset, so a rebuild or a user transform recomputes
-    the points while idle draws reuse them.
+    the points while idle draws reuse them.  The projection itself is never
+    cached: it depends on the camera, whose matrix is only refreshed by a
+    real 3D-view update, so a cached projection can outlive a viewport move
+    (a stale camera picks neighbour atoms under the cursor).
     """
     matrix = _structure_world_matrix(root)
     offset = _structure_origin_offset_display(root)
@@ -114,61 +121,41 @@ def _labels_world_coords(root, atoms):
     return coords, key
 
 
-def _project_for_hover(coords, coords_key, matrix, width, height):
-    """Cached ``_project_points`` for one hover draw.
-
-    Keyed on the world-coordinates key (so a grown/deleted structure never
-    reuses stale pixels), the region size and the camera matrix.
-    """
-    key = (coords_key, width, height, _matrix_key(matrix))
-    cached = _LABELS_CACHE.get("projection")
-    if cached is not None and cached[0] == key:
-        return cached[1]
-    values = _project_points(coords, matrix, width, height)
-    _LABELS_CACHE["projection"] = (key, values)
-    return values
-
-
-def _cursor_region_point(xy):
-    """Resolve the cursor draw-callback position to a VIEW_3D region.
+def _cursor_region_point(xy, region):
+    """Resolve the cursor draw-callback position to a region-relative point.
 
     ``draw_cursor_add`` callbacks receive the mouse position in the window
     coordinate space of an event (the same space as ``event.mouse_x`` /
-    ``event.mouse_y``), so the region-relative point is ``xy`` minus the
-    region's window origin — exactly the conversion the selection modal uses
-    in ``_region_mouse``.  Returns ``(area, region, point)`` or three
-    ``None`` when the cursor is not over a 3D window region.
+    ``event.mouse_y``) and Blender runs them for the region under the cursor
+    (the active region, with ``bpy.context.area``/``region``/``region_data``
+    set to it), so the region-relative point is ``xy`` minus the region's
+    window origin — exactly the conversion the selection modal uses in
+    ``_region_mouse``.  Returns ``(x, y)`` when the point lies inside the
+    region, else ``None``.
     """
-    screen = getattr(bpy.context, "screen", None)
-    if screen is None:
-        return None, None, None
-    x = float(xy[0])
-    y = float(xy[1])
-    for area in screen.areas:
-        if getattr(area, "type", "") != "VIEW_3D":
-            continue
-        for region in area.regions:
-            if getattr(region, "type", "") != "WINDOW":
-                continue
-            point = (x - float(region.x), y - float(region.y))
-            if 0 <= point[0] < region.width and 0 <= point[1] < region.height:
-                return area, region, point
-    return None, None, None
+    point = (float(xy[0]) - float(region.x), float(xy[1]) - float(region.y))
+    if 0 <= point[0] < region.width and 0 <= point[1] < region.height:
+        return point
+    return None
 
 
-def _hover_for_region(root, area, region, point):
-    """The hovered atom label for a region-relative cursor position, or None."""
+def _hover_for_region(root, region, region_data, point):
+    """The hovered atom label for a region-relative cursor position, or None.
+
+    The camera comes from ``region_data`` (the live ``RegionView3D`` of the
+    region being drawn — read from ``bpy.context.region_data`` in the draw
+    callback), so the projection always matches the frame the user sees.
+    """
     try:
         atoms = _structure_atoms(root)
     except (ValueError, TypeError):
         return None
     if not atoms:
         return None
-    coords, coords_key = _labels_world_coords(root, atoms)
-    view = getattr(getattr(area, "spaces", None), "active", None)
-    if view is None or getattr(view, "region_3d", None) is None:
+    coords, _coords_key = _labels_world_coords(root, atoms)
+    matrix = getattr(region_data, "perspective_matrix", None)
+    if matrix is None:
         return None
-    matrix = view.region_3d.perspective_matrix
     visible = _visible_atom_mask(atoms, root)
     return _hover_text(
         point,
@@ -178,9 +165,6 @@ def _hover_for_region(root, area, region, point):
         region.width,
         region.height,
         visible=visible,
-        project=lambda coords, matrix, width, height: _project_for_hover(
-            coords, coords_key, matrix, width, height
-        ),
     )
 
 
@@ -225,6 +209,12 @@ def _draw_cursor_cb(*args):
     window coordinates (bpy_rna_draw.cc ``cb_wm_cursor_draw`` appends it
     positionally), so ``*args`` is the correct shape — a keyword-only
     parameter would raise ``TypeError`` on every draw.
+
+    The callback only fires for the region under the cursor (Blender guards
+    ``region == screen->active_region`` in wm_draw.cc), and it sets
+    ``bpy.context.area``/``region``/``region_data`` to that region before the
+    call, so the camera read here is the one the viewport just drew — a
+    viewport move can never leave the projection against an old camera.
     """
     if not args:
         return
@@ -241,10 +231,17 @@ def _draw_cursor_cb(*args):
     root = _active_root(scene)
     if root is None:
         return
-    area, region, point = _cursor_region_point(xy)
-    if area is None or region is None or point is None:
+    area = getattr(context, "area", None)
+    region = getattr(context, "region", None)
+    region_data = getattr(context, "region_data", None)
+    if area is None or region is None or region_data is None:
         return
-    text = _hover_for_region(root, area, region, point)
+    if getattr(area, "type", "") != "VIEW_3D" or getattr(region, "type", "") != "WINDOW":
+        return
+    point = _cursor_region_point(xy, region)
+    if point is None:
+        return
+    text = _hover_for_region(root, region, region_data, point)
     if not text:
         return
     _draw_label(text, point, region)

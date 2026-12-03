@@ -120,7 +120,6 @@ from .labels import (
     _hover_text,
     _labels_world_coords,
     _matrix_key,
-    _project_for_hover,
     _remove_labels_handler,
     _update_display_labels,
 )
@@ -608,7 +607,6 @@ __all__ = [
     "_polyhedron_style_values",
     "_polyhedron_topology",
     "_principled_shader",
-    "_project_for_hover",
     "_project_points",
     "_purge_structure_roots",
     "_quality_preset_values",

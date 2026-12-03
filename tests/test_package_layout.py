@@ -46,7 +46,7 @@ MUTABLE = {
     "_POLY_SEARCH_CACHE",  # rebound by structure.polyhedra.search
     "_APPLYING_QUALITY",  # rebound by ui.props
     "_LABELS_HANDLE",  # rebound by labels (draw-cursor handler)
-    "_LABELS_CACHE",  # rebound by labels (hover projection caches)
+    "_LABELS_CACHE",  # rebound by labels (hover world-coords cache)
 }
 
 # ------------------------------------------------------------------ facade map

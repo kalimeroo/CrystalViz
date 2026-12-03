@@ -8,9 +8,10 @@ property lifecycle (register/unregister, toggle on/off, idempotence) and the
 pure picking core ``_hover_text``: nearest-atom within the pixel radius, the
 label formats (grown ``label``, initial ``source_label``, element fallback),
 hidden atoms never picked, the frontmost atom winning at equal pixels, the
-behind-the-camera rows filtered out before the pick, and the draw-cursor
-callback accepting its mouse tuple positionally (a keyword-only parameter
-would raise on every draw and Blender swallows the exception).
+behind-the-camera rows filtered out before the pick, the draw-cursor callback
+accepting its mouse tuple positionally (a keyword-only parameter would raise
+on every draw and Blender swallows the exception), and the window-to-region
+point conversion the callback feeds the pick with.
 
 Run headless:
   blender --background --factory-startup --python test_display_labels.py
@@ -217,6 +218,16 @@ try:
 except TypeError as exc:
     raises = str(exc)
 check("a bare call (no mouse) is tolerated", raises is None, raises)
+
+# The window-to-region point conversion the callback feeds the pick with.
+# ``draw_cursor_add`` hands over window coordinates, so the region-relative
+# point is xy minus the region's window origin — the selection modal's
+# ``_region_mouse`` conversion — with out-of-region positions rejected.
+region_stub = __import__("types").SimpleNamespace(x=100, y=50, width=640, height=480)
+point = crystalviz.labels._cursor_region_point((150, 60), region_stub)
+check("window coordinates map to the region point", point == (50.0, 10.0), repr(point))
+point = crystalviz.labels._cursor_region_point((150, 45), region_stub)
+check("an out-of-region position is rejected", point is None, repr(point))
 
 print()
 print("TOTAL FAILURES:", len(FAILURES))

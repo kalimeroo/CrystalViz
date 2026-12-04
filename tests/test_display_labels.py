@@ -229,7 +229,196 @@ check("window coordinates map to the region point", point == (50.0, 10.0), repr(
 point = crystalviz.labels._cursor_region_point((150, 45), region_stub)
 check("an out-of-region position is rejected", point is None, repr(point))
 
-print()
+# ---- 6: the IUCr bond-length formatter --------------------------------------
+print("\n=== bond-length formatter (IUCr esd notation) ===")
+fmt = crystalviz._format_length_with_esd
+cases = [
+    ((1.430, 0.003), "1.430(3)", "three-decimal esd"),
+    ((1.4289, 0.0012), "1.4289(12)", "esd spans one more decimal"),
+    ((1.23, 0.010), "1.230(10)", "two-figure esd rounds the value up"),
+    ((1.8432, 0.0018), "1.843(2)", "esd mantissa >= 1.5 takes one figure"),
+    ((1.430, None), "1.430", "no esd is the bare three-decimal length"),
+    ((1.430, "n/a"), "1.430", "non-numeric esd is ignored"),
+    ((1.430, 0.0), "1.430", "a zero esd is ignored"),
+    ((1.430, -0.003), "1.430", "a negative esd is ignored"),
+]
+for (value, esd), expected, label in cases:
+    check(f"formatter: {label}", fmt(value, esd) == expected, repr(fmt(value, esd)))
+
+print("\n=== bond label text ===")
+label = crystalviz._bond_label_text
+check(
+    "elements sorted C–O",
+    label(1.430, 0.003, "O", "C") == "C–O 1.430(3) Å",
+    repr(label(1.430, 0.003, "O", "C")),
+)
+check(
+    "elements uppercase regardless of case",
+    label(1.430, 0.003, "c", "o") == "C–O 1.430(3) Å",
+    repr(label(1.430, 0.003, "c", "o")),
+)
+check(
+    "bare length when the CIF publishes no esd",
+    label(1.430, None, "C", "O") == "C–O 1.430 Å",
+    repr(label(1.430, None, "C", "O")),
+)
+check(
+    "single known element drops the prefix",
+    label(1.430, 0.003, "C", "") == "1.430(3) Å",
+    repr(label(1.430, 0.003, "C", "")),
+)
+check(
+    "unknown elements drop the prefix",
+    label(1.430, 0.003, None, None) == "1.430(3) Å",
+    repr(label(1.430, 0.003, None, None)),
+)
+
+# ---- 7: vectorised vs scalar bond-esd propagation ---------------------------
+print("\n=== bond measurement batch vs scalar propagation ===")
+import math as _math
+
+gw = crystalviz.backends._gemmi_worker()
+# A genuine monoclinic cell (a = 8, b = 9, c = 7, beta = 105°) in the
+# column-major 9-float form: c contributes to two Cartesian axes, so the
+# MᵀM coupling terms are exercised.
+_beta = _math.radians(105.0)
+_cx = 7.0 * _math.cos(_beta)
+_cz = 7.0 * _math.sin(_beta)
+cell_matrix = [8.0, 0.0, 0.0, 0.0, 9.0, 0.0, _cx, 0.0, _cz]
+rng = np.random.default_rng(0)
+row_count = 40
+frac_a = rng.uniform(0.0, 1.0, (row_count, 3))
+frac_b = rng.uniform(0.0, 1.0, (row_count, 3))
+esd_a = rng.uniform(0.001, 0.01, (row_count, 3))
+esd_b = rng.uniform(0.001, 0.01, (row_count, 3))
+lengths, esds = crystalviz._bond_measurement_batch(frac_a, frac_b, esd_a, esd_b, cell_matrix)
+batch_mismatches = []
+for index in range(row_count):
+    scalar_esd = gw._bond_length_esd(
+        tuple(frac_a[index]),
+        list(esd_a[index]),
+        tuple(frac_b[index]),
+        list(esd_b[index]),
+        cell_matrix,
+    )
+    delta = frac_b[index] - frac_a[index]
+    cart = delta.reshape(1, 3) @ np.asarray(cell_matrix, dtype=np.float64).reshape((3, 3))
+    if abs(lengths[index] - float(_math.sqrt((cart * cart).sum()))) > 1e-10:
+        batch_mismatches.append(("length", index))
+    if scalar_esd is None or abs(esds[index] - scalar_esd) > 1e-10:
+        batch_mismatches.append(("esd", index))
+check(
+    "batch length equals the direct cartesian length",
+    not any(kind == "length" for kind, _index in batch_mismatches),
+    str(batch_mismatches),
+)
+check(
+    "batch esd equals the scalar propagation on every row",
+    not any(kind == "esd" for kind, _index in batch_mismatches),
+    str(batch_mismatches),
+)
+
+# ---- 8: the pure bond hover pick core ---------------------------------------
+print("\n=== bond hover pick core ===")
+bond_hover = crystalviz._bond_hover_text
+segments = [
+    ((0.0, 0.0, 0.0), (0.0, 0.9, 0.0), "C–N 1.400(2) Å"),
+    ((3.0, 0.0, 0.0), (3.0, 1.0, 0.0), "C–C 1.500 Å"),
+]
+# Identity matrix: pixel x = 50*(x+1), pixel y = 50*(y+1).  Segment 0 runs
+# from (50, 50) to (50, 95); the cursor sits on it.
+picked = bond_hover((50.0, 60.0), segments, identity(), width, height)
+check("cursor on a segment picks its bond", picked == "C–N 1.400(2) Å", repr(picked))
+# A cursor 3 px off the segment: inside the default radius (12 px) it picks,
+# outside a tight radius it does not.
+picked = bond_hover((53.0, 60.0), segments, identity(), width, height, max_distance=1.0)
+check("cursor beyond the pixel radius picks nothing", picked is None, repr(picked))
+picked = bond_hover((53.0, 60.0), segments, identity(), width, height)
+check("a cursor within the radius picks the same bond", picked == "C–N 1.400(2) Å", repr(picked))
+# A hover over the far segment (at pixel x = 200) is off-region: its endpoints
+# never project, so the pick must return nothing rather than a band at 0.
+picked = bond_hover((50.0, 60.0), segments, identity(), width, height, max_distance=500.0)
+check(
+    "an off-region segment never picks from a projection miss",
+    picked == "C–N 1.400(2) Å",
+    repr(picked),
+)
+picked = bond_hover((200.0, 60.0), segments, identity(), width, height)
+check("hovering the off-region bond picks nothing", picked is None, repr(picked))
+# Two coincident strokes at different depths: the one nearer the camera wins.
+depth_segments = [
+    ((0.5, 0.5, 0.8), (0.5, 0.7, 0.8), "far stroke"),
+    ((0.5, 0.5, 0.0), (0.5, 0.7, 0.0), "near stroke"),
+]
+picked = bond_hover((75.0, 80.0), depth_segments, identity(), width, height)
+check("the nearer stroke wins at equal pixels", picked == "near stroke", repr(picked))
+picked = bond_hover((50.0, 60.0), [], identity(), width, height)
+check("no segments yields no label", picked is None, repr(picked))
+
+# ---- 9: mesh fallback end-to-end (structure import + bond build) ------------
+print("\n=== mesh fallback end-to-end ===")
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.cgn_bond_style = "SINGLE_COLOR"
+bpy.ops.cgn.import_cif(filepath=_env.cif("multiple_bonds.cif"))
+root = bpy.data.collections.get(scene.cgn_active_structure)
+atoms = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms)
+# Import displays atoms only; build the bond objects like the grow path does.
+crystalviz._bond_objects(root, atoms, scene.cgn_connectivity_pairs)
+bpy.context.view_layer.update()
+root_id = root.get("cgn_instance_id", root.name)
+cached = crystalviz._drawn_segments_for(root_id)
+check("bond build records the drawn segments", bool(cached), str(len(cached)))
+from_meshes = crystalviz._segments_from_meshes(root, atoms)
+check(
+    "mesh fallback matches the recorded segment count for single colour",
+    len(from_meshes) == len(cached),
+    f"{len(cached)} cached vs {len(from_meshes)} from meshes",
+)
+# The spatial cache is global and any other structure build overwrites it,
+# so the hot path must recover the exact same segments from the meshes.
+crystalviz.structure.bonds._BOND_SPATIAL_CACHE = None
+recovered = crystalviz._hover_segments(root, atoms)
+
+
+def segment_keys(segments):
+    return {crystalviz._bond_edge_key(s[0], s[1]) for s in segments}
+
+
+check(
+    "cold-cache hover segments match the recorded ones",
+    segment_keys(recovered) == segment_keys(cached),
+    f"{len(cached)} cached vs {len(recovered)} recovered",
+)
+coords = crystalviz._labels_bond_coords(root, atoms)
+check("cold-cache bond coords still produce labels", bool(coords), str(len(coords)))
+sample_text = coords[0][2]
+import re
+
+check(
+    "bond labels carry the IUCr length (units included)",
+    bool(re.match(r"^([A-Z]+–[A-Z]+ )?\d+\.\d{3} Å$", sample_text)),
+    repr(sample_text),
+)
+# Atom hovers keep precedence: hovering a nucleus must not show a bond label
+# (which always ends in the Å unit).  Pick the first atom that projects inside
+# the stub region and hover exactly on its projected pixel.
+types = __import__("types")
+pixel = None
+for world in crystalviz._labels_world_coords(root, atoms)[0]:
+    candidate = (640.0 * 0.5 * (world[0] + 1.0), 480.0 * 0.5 * (world[1] + 1.0))
+    if 0.0 <= candidate[0] < 640.0 and 0.0 <= candidate[1] < 480.0:
+        pixel = candidate
+        break
+if pixel is not None:
+    region_data = types.SimpleNamespace(perspective_matrix=np.identity(4, dtype=np.float64))
+    hover = crystalviz._hover_for_region(root, region_stub, region_data, pixel)
+    check(
+        "atom under the cursor wins over a bond (bond labels end in Å)",
+        hover is not None and not hover.endswith(" Å"),
+        repr(hover),
+    )
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")
 sys.exit(1 if FAILURES else 0)

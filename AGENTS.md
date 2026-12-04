@@ -39,7 +39,10 @@ the two pure-Python cores stay standalone:
   `viewport.py`:
   - top level: `constants.py` (colours, radii, tolerances, data-block names),
     `backends.py` (lazy `_gemmi_worker()`/`_chemistry()`), `debounce.py`,
-    `style.py`, `materials.py`, `nodes.py`, `ortep.py`, `handlers.py`;
+    `style.py`, `materials.py`, `nodes.py`, `ortep.py`, `handlers.py`,
+    `labels.py` (the passive `cgn_display_labels` hover overlay: atom + bond
+    labels drawn with the 3D cursor, per-pixel projection only, with the
+    segment reads and bond-length/esd math cached in `_LABELS_CACHE`);
   - `blender/`: `collections.py`, `objects.py`, `modifiers.py`;
   - `structure/`: `tables.py` (JSON state + parsed caches), `model.py`
     (current model, radii, styles), `connectivity.py` (pair keys, windows,

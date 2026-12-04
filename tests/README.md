@@ -236,7 +236,14 @@ for a first run.
   carbon. The loader now reads the calc flag from the CIF block (gemmi exposes
   no `calc_flag` on its sites) and drops those sites plus any explicit zero
   occupancy: 88 P1 sites / 22 ASU atoms, 44 C + 4 Fe + 4 N + 36 H, no `Cg`
-  label. A CIF without the tag (Nitrobenzene) skips nothing.
+  label. A CIF without the tag (Nitrobenzene) skips nothing.  It also pins the
+  per-site positional esds (`_atom_site_fract_{x,y,z}_esd`): a label whose
+  three values are finite keeps a `frac_esd` on every image of its site, a `?`
+  row is dropped, and a ragged esd loop (a different row count than the atom
+  table) is read as nothing rather than guessed.  The bond-length standard
+  uncertainty `_bond_length_esd` (sin²-of-the-gradient propagation of
+  `d = |M·Δr|`) is pinned against a hand-computed orthogonal-cell case and
+  returns `None` when either site lacks an esd or the bond has zero length.
 
 - `test_grow_fill_noadd_bonds.py` pins that Fill ASU → Grow bonds the initial
   atoms even when grow adds no shell — small finite molecules (Ferrocene.cif,
@@ -484,7 +491,16 @@ for a first run.
   for grown instances, `source_label` for the initial import, element as the
   last resort), a hidden element is never picked, equal-pixel atoms resolve by
   depth, behind-the-camera homogeneous rows (`w <= 0`) are filtered before the
-  pick, and an empty projection yields no label.
+  pick, and an empty projection yields no label.  The same checkbox doubles as
+  the **bond-length hover**: with no atom under the cursor the nearest bond
+  within the pixel radius is named `ElA–ElB <length> Å`, the length in IUCr
+  notation with its propagated positional esd when the CIF publishes one
+  (`1.430(3)`) and bare at three decimals otherwise (`1.430`) — the esd
+  formatter, the element-sorted label text, the vectorised-vs-scalar esd
+  cross-check, the pure `_bond_hover_text` pick (off-region segments never
+  pick, coincident strokes resolve by depth) and a mesh-fallback end-to-end
+  (bond objects built headless, `_BOND_SPATIAL_CACHE` nulled, segments and
+  labels recovered from the meshes, atom hover still winning over a bond).
 
 ## Ordered suites
 

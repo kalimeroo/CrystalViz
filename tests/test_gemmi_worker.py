@@ -859,6 +859,153 @@ class TestSymmetryDisorder(unittest.TestCase):
         self.assertEqual(len([site for site in result["sites"] if site["label"] == "K1"]), 4)
 
 
+class TestPositionalEsds(unittest.TestCase):
+    """Per-site positional esds: read from the CIF, kept on the sites, and
+    propagated into a bond-length standard uncertainty."""
+
+    @staticmethod
+    def _load(rows, cell=(10.0, 10.0, 10.0)):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "positional_esds.cif")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(_esd_cif(rows, cell))
+            return gw.load_structure(path)
+
+    def test_positional_esds_read_per_label(self):
+        result = self._load(
+            [
+                ("C1", "C", 0.123, 0.234, 0.345, [0.001, 0.002, 0.003]),
+                ("H1", "H", 0.555, 0.666, 0.777, [0.010, 0.011, 0.012]),
+            ]
+        )
+        by_label = {site["label"]: site for site in result["sites"]}
+        self.assertEqual(by_label["C1"]["frac_esd"], [0.001, 0.002, 0.003])
+        self.assertEqual(by_label["H1"]["frac_esd"], [0.010, 0.011, 0.012])
+
+    def test_non_numeric_esd_row_is_omitted(self):
+        # A '?' esd triplet must not poison the loop: the label keeps no
+        # frac_esd key at all (and the following row is still read).
+        result = self._load(
+            [
+                ("C1", "C", 0.123, 0.234, 0.345, [0.001, 0.002, 0.003]),
+                ("O1", "O", 0.400, 0.500, 0.600, ["?", "?", "?"]),
+                ("N1", "N", 0.700, 0.800, 0.900, [0.004, 0.005, 0.006]),
+            ]
+        )
+        by_label = {site["label"]: site for site in result["sites"]}
+        self.assertEqual(by_label["C1"]["frac_esd"], [0.001, 0.002, 0.003])
+        self.assertNotIn("frac_esd", by_label["O1"])
+        self.assertEqual(by_label["N1"]["frac_esd"], [0.004, 0.005, 0.006])
+
+    def test_ragged_esd_loop_reads_nothing(self):
+        # The esd columns live in their own loop (keyed by a different label
+        # column, a different row count than the atom table): without a
+        # matching per-label row the module must not guess, so no site
+        # carries an esd.
+        lines = (
+            "data_positional_esds\n"
+            "_cell_length_a 10.0\n_cell_length_b 10.0\n_cell_length_c 10.0\n"
+            "_cell_angle_alpha 90.0\n_cell_angle_beta 90.0\n_cell_angle_gamma 90.0\n"
+            "_symmetry_space_group_name_H-M 'P 1'\n"
+            "loop_\n"
+            "_atom_site_label\n_atom_site_type_symbol\n"
+            "_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n"
+            "_atom_site_occupancy\n"
+            "  C1 C 0.123 0.234 0.345 1.0\n"
+            "  O1 O 0.400 0.500 0.600 1.0\n"
+            "loop_\n"
+            "_atom_site_id\n"
+            "_atom_site_fract_x_esd\n_atom_site_fract_y_esd\n_atom_site_fract_z_esd\n"
+            "  S1 0.001 0.002 0.003\n"
+        )
+        import gemmi
+
+        block = gemmi.cif.read_string(lines).sole_block()
+        self.assertEqual(gw._site_positional_esds(block), {})
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "ragged.cif")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(lines)
+            result = gw.load_structure(path)
+        for site in result["sites"]:
+            self.assertNotIn("frac_esd", site)
+
+    def test_esd_missing_entirely(self):
+        result = gw.load_structure(os.path.join(EXAMPLES, "Brookite.cif"))
+        for site in result["sites"]:
+            self.assertNotIn("frac_esd", site)
+
+    def test_bond_length_esd_matches_direct_propagation(self):
+        # Orthogonal 10 A cell: the column-major cell matrix is 10·I, so
+        # d = 10·|Δr| and the sensitivity of d to a fractional axis is
+        # 10·Δr_axis / d.
+        cell_matrix = [10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0]
+        frac_a = (0.0, 0.0, 0.0)
+        frac_b = (0.100, 0.050, 0.0)
+        esd_a = (0.001, 0.002, 0.003)
+        esd_b = (0.0004, 0.0005, 0.0006)
+        result = gw._bond_length_esd(frac_a, esd_a, frac_b, esd_b, cell_matrix)
+        # gemmi's own orthogonalization of the matching 6-parameter cell is the
+        # same diagonal (up to cos(90°) floating-point noise).
+        loaded = self._load([("C1", "C", 0.123, 0.234, 0.345, [0.001, 0.002, 0.003])])
+        for axis in range(3):
+            self.assertAlmostEqual(loaded["cell_matrix"][3 * axis + axis], 10.0, places=10)
+        delta = tuple(frac_b[axis] - frac_a[axis] for axis in range(3))
+        cart = tuple(10.0 * delta[axis] for axis in range(3))
+        distance = math.sqrt(sum(value * value for value in cart))
+        gradient = tuple(10.0 * cart[axis] / distance for axis in range(3))
+        variance = sum(
+            gradient[axis] ** 2 * (esd_a[axis] ** 2 + esd_b[axis] ** 2) for axis in range(3)
+        )
+        self.assertAlmostEqual(result, math.sqrt(variance), places=12)
+
+    def test_bond_length_esd_requires_both_sites(self):
+        cell_matrix = [10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0]
+        esds = [0.001, 0.002, 0.003]
+        self.assertIsNone(
+            gw._bond_length_esd((0.0, 0.0, 0.0), None, (0.1, 0.0, 0.0), esds, cell_matrix)
+        )
+        self.assertIsNone(
+            gw._bond_length_esd((0.0, 0.0, 0.0), esds, (0.1, 0.0, 0.0), None, cell_matrix)
+        )
+        # The length of a bond between two images of the same atom is zero.
+        self.assertIsNone(
+            gw._bond_length_esd((0.1, 0.2, 0.3), esds, (0.1, 0.2, 0.3), esds, cell_matrix)
+        )
+
+
+def _esd_cif(rows, cell=(10.0, 10.0, 10.0)):
+    """P 1 CIF from ``(label, element, x, y, z, esd_triplet)`` rows.
+
+    The trailing esd triplet may be ``None``-like (``"?"`` values) to omit
+    that site's entry from the per-axis esd columns.
+    """
+    lines = [
+        "data_positional_esds",
+        f"_cell_length_a {cell[0]}",
+        f"_cell_length_b {cell[1]}",
+        f"_cell_length_c {cell[2]}",
+        "_cell_angle_alpha 90.0",
+        "_cell_angle_beta 90.0",
+        "_cell_angle_gamma 90.0",
+        "_symmetry_space_group_name_H-M 'P 1'",
+        "loop_",
+        "_atom_site_label",
+        "_atom_site_type_symbol",
+        "_atom_site_fract_x",
+        "_atom_site_fract_y",
+        "_atom_site_fract_z",
+        "_atom_site_occupancy",
+        "_atom_site_fract_x_esd",
+        "_atom_site_fract_y_esd",
+        "_atom_site_fract_z_esd",
+    ]
+    for label, element, x, y, z, esd in rows:
+        values = " ".join(str(value) for value in esd) if esd else "? ? ?"
+        lines.append(f"{label} {element} {x:.6f} {y:.6f} {z:.6f} 1.0 {values}")
+    return "\n".join(lines) + "\n"
+
+
 def _p2m_cif(rows, cell=(20.0, 14.0, 20.0)):
     """P 1 2/m 1 CIF from ``(label, element, x, y, z, occupancy)`` rows."""
     lines = [

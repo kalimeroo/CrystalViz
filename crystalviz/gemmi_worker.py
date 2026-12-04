@@ -511,6 +511,53 @@ def _image_distance(frac_a, frac_b, cell_matrix):
     return math.sqrt(sum(value * value for value in cart))
 
 
+def _bond_length_esd(frac_a, esd_a, frac_b, esd_b, cell_matrix):
+    """Standard uncertainty of the Cartesian bond length in Å, or ``None``.
+
+    Error propagation of ``d = |M · Δr|`` (``M`` the column-major
+    orthogonalization matrix ``cell_matrix``, ``Δr = frac_b - frac_a``)
+    treating the three fractional axes and the two sites as uncorrelated, the
+    standard approximation::
+
+        G[i][j] = Σ_k M[k][i] · M[k][j]          (i.e. MᵀM)
+        ∂d/∂Δr_i = (G Δr)_i / d
+        var(d) = Σ_i (∂d/∂Δr_i)² · (σA_i² + σB_i²)
+
+    Returns ``None`` when either endpoint carries no esd (missing or
+    non-numeric per-site values), the esds are not three non-negative finite
+    numbers, or the bond would have zero length.
+    """
+    if esd_a is None or esd_b is None:
+        return None
+    try:
+        sigma_a = [float(value) for value in esd_a]
+        sigma_b = [float(value) for value in esd_b]
+    except (TypeError, ValueError):
+        return None
+    if len(sigma_a) != 3 or len(sigma_b) != 3:
+        return None
+    if any(not math.isfinite(value) or value < 0.0 for value in sigma_a + sigma_b):
+        return None
+    try:
+        delta = [float(frac_b[axis]) - float(frac_a[axis]) for axis in range(3)]
+        cart = _cart_from_frac(delta, cell_matrix)
+    except (TypeError, ValueError, IndexError):
+        return None
+    distance = math.sqrt(sum(value * value for value in cart))
+    if distance <= 1e-12:
+        return None
+    # G · Δr = Mᵀ · (M · Δr): the running Cartesian vector rotated back
+    # through the same columns that produced it.
+    gradient = [
+        sum(cell_matrix[3 * axis + k] * cart[k] for k in range(3)) / distance for axis in range(3)
+    ]
+    variance = sum(
+        gradient[axis] * gradient[axis] * (sigma_a[axis] ** 2 + sigma_b[axis] ** 2)
+        for axis in range(3)
+    )
+    return math.sqrt(variance)
+
+
 # --------------------------------------------------------------------------
 # Symmetry
 # --------------------------------------------------------------------------
@@ -800,6 +847,43 @@ def _dummy_labels(block):
     )
 
 
+def _site_positional_esds(block):
+    """Per-label positional standard uncertainties from a CIF block.
+
+    Reads the three per-axis esd columns of the ``_atom_site`` loop
+    (``_atom_site_fract_x_esd`` ...) with ``find_values`` (ordered column
+    reads, like :func:`_atom_type_charges`) and zips them against
+    ``_atom_site_label``.  A label whose three values are all finite numbers
+    gets a ``[sigma_x, sigma_y, sigma_z]`` list; anything else is omitted.
+    Empty when the CIF publishes no positional esds, which is the common case.
+    Only the x/y/z esd triplets are read: the should-multiply-by-100 legacy
+    ``_atom_site_esd`` scaling hint is deliberately ignored.
+    """
+    labels = [str(value).strip() for value in block.find_values("_atom_site_label")]
+    columns = [
+        list(block.find_values(tag))
+        for tag in (
+            "_atom_site_fract_x_esd",
+            "_atom_site_fract_y_esd",
+            "_atom_site_fract_z_esd",
+        )
+    ]
+    if any(len(column) != len(labels) for column in columns):
+        # Ragged columns are not the per-site table (the esds live in another
+        # loop): do not guess which rows pair with which labels.
+        return {}
+    esds = {}
+    for label, x, y, z in zip(labels, *columns, strict=False):
+        try:
+            values = [float(value) for value in (x, y, z)]
+        except (TypeError, ValueError):
+            continue
+        if not all(math.isfinite(value) for value in values):
+            continue
+        esds[label] = values
+    return esds
+
+
 # Occupancy difference below which two disorder components count as equally
 # occupied: the unprimed label keeps the site.
 _DISORDER_OCCUPANCY_EPSILON = 1e-3
@@ -1014,8 +1098,15 @@ def _skip_site(site, skip_labels):
         return False
 
 
-def _p1_sites(structure, unit_cell, skip_labels=frozenset()):
-    """Cell contents in P1 as a small table of sites."""
+def _p1_sites(structure, unit_cell, skip_labels=frozenset(), positional_esds=None):
+    """Cell contents in P1 as a small table of sites.
+
+    *positional_esds* (from :func:`_site_positional_esds`) is keyed by the
+    CIF label; every image of a site shares its measured per-axis positional
+    esd, so ``site_data["frac_esd"]`` is stored whenever the table has an
+    entry for the label.  Sites keep the key across the later ``dict(site)``
+    copies (``_resolve_symmetry_disorder``, the Blender-side materialization).
+    """
     ops = _space_group_ops(structure)
     sites = []
     for site in structure.sites:
@@ -1024,6 +1115,9 @@ def _p1_sites(structure, unit_cell, skip_labels=frozenset()):
         element = _site_element(site)
         vdw_radius, covalent_radius = _radius_tables(element)
         frac = [float(v) for v in site.fract]
+        frac_esd = None
+        if positional_esds is not None:
+            frac_esd = positional_esds.get(site.label)
         for image, operation in _expand_site(ops, unit_cell, frac):
             site_data = {
                 "label": site.label,
@@ -1034,6 +1128,8 @@ def _p1_sites(structure, unit_cell, skip_labels=frozenset()):
                 "vdw_radius": vdw_radius,
                 "covalent_radius": covalent_radius,
             }
+            if frac_esd is not None:
+                site_data["frac_esd"] = frac_esd
             u_cart = _site_u_cart(site, unit_cell, operation)
             if u_cart is not None:
                 site_data["u_cart"] = u_cart
@@ -1047,6 +1143,7 @@ def load_structure(cif_path, block_name=None, keep_disorder=False):
     unit_cell = _UnitCell(structure.cell.parameters)
     ops = _space_group_ops(structure)
     dummy_labels = _dummy_labels(block)
+    positional_esds = _site_positional_esds(block)
     if keep_disorder:
         # The caller asked for every disorder component (the import operator's
         # "Keep All Disorder Components" toggle): neither the prime-, ?- nor
@@ -1060,7 +1157,7 @@ def load_structure(cif_path, block_name=None, keep_disorder=False):
             | _disorder_group_labels(structure, block)
         )
     skip_labels = dummy_labels | disorder_labels
-    sites = _p1_sites(structure, unit_cell, skip_labels)
+    sites = _p1_sites(structure, unit_cell, skip_labels, positional_esds=positional_esds)
     asu_fracs = {
         site.label: [float(value) for value in site.fract]
         for site in structure.sites

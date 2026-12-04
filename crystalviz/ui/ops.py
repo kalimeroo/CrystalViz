@@ -841,11 +841,17 @@ class CGN_OT_grow_further(Operator):
         try:
             old_atom_count = len(instances) // 4
             instances = instances + new_instances
+            # new_instances holds only the freshly grown shell, so every atom
+            # of it is a grown atom: label each with its generating symmetry
+            # position regardless of the base count.  (The old gate
+            # "initial_count + old_atom_count" could never fire on the shell's
+            # own indices, leaving the new shell plain on the cached-growth
+            # path while the uncached re-materialise below used the base.)
             new_atoms = _materialize_atoms(
                 sites,
                 cell_matrix,
                 new_instances,
-                initial_count + old_atom_count,
+                0,
             )
             # Re-derive the full atom list once and make the per-element atom
             # objects reflect it.  A grow must not spawn a fresh CGN_Atoms_*

@@ -70,7 +70,7 @@ for a first run.
 
 ## Current status
 
-`pwsh tests/run_all.ps1` → 68/68 pass.
+`pwsh tests/run_all.ps1` → 69/69 pass.
 
 - `test_chemistry.py` covers the pure-Python perception module (`chemistry.py`,
   standard library only — it also runs under plain `python tests/test_chemistry.py`,
@@ -302,6 +302,17 @@ for a first run.
   pins that a grow right after a fill builds the bonds among the _initial_
   atoms as well as those to the new atoms (the grow path falls back from
   append-only to a full build when the structure has no bonds to preserve).
+
+- `test_fill_symmetry_labels.py` pins the hover-label format across the fill
+  modes: an import and a Fill Asymmetric Unit redraw the base site set, so
+  every label stays plain (`Ti1`), while a Fill Unit-Cell / Pack Unit-cells
+  creates nothing but symmetry images, so every atom carries its generating
+  symmetry position (`O1(-x, -y, -z+1)`) — and the fill stores
+  `cgn_initial_count` 0 for cell/pack modes so the later `_structure_atoms`
+  read the hover overlay uses keeps the coded labels.  It also pins that a
+  grow right after a cell fill labels the fresh shell too (the grow path's
+  per-shell materialisation labels every popped atom regardless of the base
+  count).
 
 - `test_polyhedra_bond_visibility.py` pins the "Hide Bonds Inside Polyhedra"
   option (scene boolean `cgn_hide_polyhedron_bonds`): the centre→ligand bonds

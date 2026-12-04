@@ -465,11 +465,17 @@ def _fill_structure(operator, context, mode, repeats=(1, 1, 1)):
             return {"CANCELLED"}
         cell_atom_count = len(new_instances) // 4
 
+    # Fill ASU redraws the base site set, so its atoms keep the plain site
+    # label.  A completed cell or packed cells are all symmetry images of base
+    # sites, so every atom is labelled with its generating symmetry position
+    # like a grown atom (stored sites without the per-site operator fall back
+    # to the plain label inside _materialize_atoms).
+    label_initial = len(new_instances) // 4 if mode == "ASU" else 0
     atoms = _materialize_atoms(
         sites,
         cell_matrix,
         new_instances,
-        len(new_instances) // 4,
+        label_initial,
     )
     if not atoms:
         operator.report({"ERROR"}, "The fill produced no atoms.")
@@ -497,7 +503,12 @@ def _fill_structure(operator, context, mode, repeats=(1, 1, 1)):
         return {"CANCELLED"}
 
     _set_instances(root, new_instances)
-    root["cgn_initial_count"] = len(atoms)
+    # The ASU redraw is the base site set again (plain labels).  Completed
+    # cells are all symmetry images of base sites, so their stored initial
+    # count is 0: any later read (the hover-label overlay goes through
+    # _structure_atoms with this stored count) keeps the generating symmetry
+    # position labels too.
+    root["cgn_initial_count"] = len(atoms) if mode == "ASU" else 0
     root["cgn_fill_mode"] = mode
     if mode != "ASU":
         root["cgn_cell_atoms"] = cell_atom_count

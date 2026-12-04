@@ -243,32 +243,55 @@ cases = [
 for (value, esd), expected, label in cases:
     check(f"formatter: {label}", fmt(value, esd) == expected, repr(fmt(value, esd)))
 
-print("\n=== bond label text ===")
+print("\n=== bond label text (atom names, no symmetry code) ===")
 label = crystalviz._bond_label_text
 check(
-    "elements sorted C–O",
-    label(1.430, 0.003, "O", "C") == "C–O 1.430(3) Å",
-    repr(label(1.430, 0.003, "O", "C")),
+    "atom names sorted for the readout",
+    label(1.430, 0.003, "O1", "Na2") == "Na2–O1 1.430(3) Å",
+    repr(label(1.430, 0.003, "O1", "Na2")),
 )
 check(
-    "elements uppercase regardless of case",
-    label(1.430, 0.003, "c", "o") == "C–O 1.430(3) Å",
-    repr(label(1.430, 0.003, "c", "o")),
+    "atom names keep their case",
+    label(1.430, 0.003, "Na2", "o1") == "Na2–o1 1.430(3) Å",
+    repr(label(1.430, 0.003, "Na2", "o1")),
 )
 check(
     "bare length when the CIF publishes no esd",
-    label(1.430, None, "C", "O") == "C–O 1.430 Å",
-    repr(label(1.430, None, "C", "O")),
+    label(1.430, None, "C2", "O1") == "C2–O1 1.430 Å",
+    repr(label(1.430, None, "C2", "O1")),
 )
 check(
-    "single known element drops the prefix",
-    label(1.430, 0.003, "C", "") == "1.430(3) Å",
-    repr(label(1.430, 0.003, "C", "")),
+    "single known name drops the prefix",
+    label(1.430, 0.003, "C2", "") == "1.430(3) Å",
+    repr(label(1.430, 0.003, "C2", "")),
 )
 check(
-    "unknown elements drop the prefix",
+    "unknown names drop the prefix",
     label(1.430, 0.003, None, None) == "1.430(3) Å",
     repr(label(1.430, 0.003, None, None)),
+)
+
+print("\n=== atom bond name strips the symmetry code ===")
+atom_bond_name = crystalviz._atom_bond_name
+check(
+    "grown label keeps only the plain site name",
+    atom_bond_name({"label": "Na2(x+1, y-1/2, -z+3)", "source_label": "Na2"}) == "Na2",
+    repr(atom_bond_name({"label": "Na2(x+1, y-1/2, -z+3)", "source_label": "Na2"})),
+)
+check(
+    "a plain label passes through untouched",
+    atom_bond_name({"label": "O1", "source_label": "O1"}) == "O1",
+    repr(atom_bond_name({"label": "O1", "source_label": "O1"})),
+)
+check(
+    "element fallback without any label",
+    atom_bond_name({"element": "Fe"}) == "Fe",
+    repr(atom_bond_name({"element": "Fe"})),
+)
+check(
+    "an old structure label without source_label strips the triplet",
+    atom_bond_name({"label": "C7(x, y, z)"}) == "C7",
+    repr(atom_bond_name({"label": "C7(x, y, z)"})),
 )
 
 # ---- 7: vectorised vs scalar bond-esd propagation ---------------------------
@@ -396,7 +419,7 @@ import re
 
 check(
     "bond labels carry the IUCr length (units included)",
-    bool(re.match(r"^([A-Z]+–[A-Z]+ )?\d+\.\d{3} Å$", sample_text)),
+    bool(re.match(r"^(\S+–\S+ )?\d+\.\d{3} Å$", sample_text)),
     repr(sample_text),
 )
 # Atom hovers keep precedence: hovering a nucleus must not show a bond label

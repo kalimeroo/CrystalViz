@@ -60,6 +60,24 @@ def _atom_label(atom):
     return str(atom.get("label") or atom.get("source_label") or atom.get("element", "X"))
 
 
+def _atom_bond_name(atom):
+    """Plain atom name for a bond readout, without the symmetry code.
+
+    The hover atom label of a grown atom is ``Na2(x+1, y, z)``, but a bond
+    readout wants the bare ``Na2``: ``source_label`` always holds the plain
+    site label for structures stored after the per-site operator existed.
+    Older sites carry no ``source_label``, so strip any trailing ``(…)``
+    triplet from ``label`` (returning it unstripped when there is none) and
+    fall back to the element symbol.
+    """
+    text = str(atom.get("source_label") or "")
+    if not text:
+        text = str(atom.get("label") or "")
+        if text.endswith(")") and "(" in text:
+            text = text[: text.index("(")]
+    return text or str(atom.get("element", "X"))
+
+
 def _hover_text(
     origin,
     atoms,
@@ -121,19 +139,20 @@ def _format_length_with_esd(value, esd=None):
     return f"{value:.{decimals}f}({esd_digits})"
 
 
-def _bond_label_text(value, esd=None, element_a=None, element_b=None):
-    """Hover label of one bond: ``C–O 1.430(3) Å``, or the bare ``1.430 Å``.
+def _bond_label_text(value, esd=None, name_a=None, name_b=None):
+    """Hover label of one bond: ``C2–O1 1.430(3) Å``, or the bare ``1.430 Å``.
 
-    The element pair is the sorted alphabetically, so a segment drawn either
-    way (or read back from a mesh edge in arbitrary order) names the bond the
-    same.  With no elements known the prefix is dropped and only the length
-    (with or without its esd) is shown.
+    The end names are the plain atom labels — numbers included, no symmetry
+    code: the endpoints are snapped onto atoms, so a grown atom whose hover
+    label is ``Na2(x+1, y, z)`` reads as ``Na2`` here.  The names are sorted,
+    so a segment drawn either way (or read back from a mesh edge in arbitrary
+    order) names the bond the same.  With fewer than two names known the
+    prefix is dropped and only the length (with or without its esd) is shown.
     """
-    raw = (str(element_a or "").upper(), str(element_b or "").upper())
-    elements = sorted(value for value in raw if value)
+    names = sorted(name.strip() for name in (name_a, name_b) if name and name.strip())
     text = _format_length_with_esd(value, esd)
-    if len(elements) == 2:
-        return f"{'–'.join(elements)} {text} Å"
+    if len(names) == 2:
+        return f"{'–'.join(names)} {text} Å"
     return f"{text} Å"
 
 
@@ -308,7 +327,11 @@ def _labels_bond_coords(root, atoms):
         length = lengths.get(index)
         if length is None:
             length = math.sqrt(sum((float(b[axis]) - float(a[axis])) ** 2 for axis in range(3)))
-        text = _bond_label_text(length, esds.get(index), element_a, element_b)
+        atom_a = atom_by_key.get(_bond_point_key(a))
+        atom_b = atom_by_key.get(_bond_point_key(b))
+        name_a = _atom_bond_name(atom_a) if atom_a is not None else element_a
+        name_b = _atom_bond_name(atom_b) if atom_b is not None else element_b
+        text = _bond_label_text(length, esds.get(index), name_a, name_b)
         transformed.append(
             (_bond_world_point(a, matrix, offset), _bond_world_point(b, matrix, offset), text)
         )

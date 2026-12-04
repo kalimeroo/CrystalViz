@@ -21,6 +21,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import json
+
 import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
 import numpy as np
@@ -294,6 +296,54 @@ check(
     repr(atom_bond_name({"label": "C7(x, y, z)"})),
 )
 
+print("\n=== published pair esd lookup ===")
+pair_esd = crystalviz._pair_bond_esd
+table = {("Na2", "O1"): [(2.390, 0.003), (2.406, 0.005)]}
+check(
+    "the published row nearest the drawn length wins",
+    pair_esd(table, "O1", "Na2", 2.395) == 0.003,
+    repr(pair_esd(table, "O1", "Na2", 2.395)),
+)
+check(
+    "a drawn length matching the second row picks it",
+    pair_esd(table, "Na2", "O1", 2.407) == 0.005,
+    repr(pair_esd(table, "Na2", "O1", 2.407)),
+)
+check(
+    "a pair absent from the table yields no esd",
+    pair_esd(table, "C1", "C2", 1.500) is None,
+    repr(pair_esd(table, "C1", "C2", 1.500)),
+)
+check(
+    "a single row is returned whatever the length",
+    pair_esd({("C2", "O1"): [(1.430, 0.004)]}, "C2", "O1", 99.0) == 0.004,
+    repr(pair_esd({("C2", "O1"): [(1.430, 0.004)]}, "C2", "O1", 99.0)),
+)
+check(
+    "the pair key is direction-agnostic",
+    pair_esd(table, "Na2", "O1", 2.390) == 0.003,
+    repr(pair_esd(table, "Na2", "O1", 2.390)),
+)
+
+print("\n=== stored bond esds reload ===")
+stored = crystalviz._stored_bond_esds
+root_stub = {"cgn_bond_esds": json.dumps([["O1", "Na2", [[2.388, 0.003], [2.405, 0.004]]]])}
+check(
+    "the stored rows reload keyed by the sorted pair",
+    stored(root_stub) == {("Na2", "O1"): [(2.388, 0.003), (2.405, 0.004)]},
+    repr(stored(root_stub)),
+)
+check(
+    "an older structure without the property yields no esds",
+    stored({}) == {},
+    repr(stored({})),
+)
+check(
+    "an unparseable blob is ignored",
+    stored({"cgn_bond_esds": "not json"}) == {},
+    repr(stored({"cgn_bond_esds": "not json"})),
+)
+
 # ---- 7: vectorised vs scalar bond-esd propagation ---------------------------
 print("\n=== bond measurement batch vs scalar propagation ===")
 import math as _math
@@ -419,8 +469,23 @@ import re
 
 check(
     "bond labels carry the IUCr length (units included)",
-    bool(re.match(r"^(\S+–\S+ )?\d+\.\d{3} Å$", sample_text)),
+    bool(re.match(r"^(\S+–\S+ )?\d+\.\d{3}(\(\d+\))? Å$", sample_text)),
     repr(sample_text),
+)
+# multiple_bonds.cif publishes its s.u. parenthesised in the _geom_bond
+# distance column (1.372(4) ...), so at least one drawn bond must read back
+# with an esd: "C5–N1 1.372(4) Å" rather than the bare length.
+published = [text for _a, _b, text in coords if "(" in text and text.endswith(" Å")]
+check(
+    "a published _geom_bond su reaches the bond label",
+    bool(published),
+    repr(sorted(published)[:4]),
+)
+check(
+    "the su is IUCr parenthesised integers",
+    bool(re.search(r"\(\d+\) Å$", sample_text))
+    or any(re.search(r"\(\d+\) Å$", text) for text in published),
+    repr(sorted(published)[:4]),
 )
 # Atom hovers keep precedence: hovering a nucleus must not show a bond label
 # (which always ends in the Å unit).  Pick the first atom that projects inside

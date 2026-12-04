@@ -55,6 +55,9 @@ def _import_result(scene, result, cif_path):
     _set_instances(root, instances)
     root["cgn_asu_instances"] = json.dumps(instances)
     root["cgn_cell_matrix"] = json.dumps(cell_matrix)
+    # The published _geom_bond standard uncertainties, so the bond hover
+    # labels can show the (n) the deposition reports for each bond.
+    root["cgn_bond_esds"] = json.dumps(result.get("bond_esds") or [], sort_keys=True)
     # Persist the charge/ionic/metal chemistry so a later "Reset Default" can
     # recompute the exact import-time connectivity windows.  Without these,
     # reset falls back to covalent radii and disagrees with import for ionic

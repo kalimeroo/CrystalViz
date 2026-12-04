@@ -974,6 +974,152 @@ class TestPositionalEsds(unittest.TestCase):
         )
 
 
+class TestGeomBondEsds(unittest.TestCase):
+    """Published ``_geom_bond`` standard uncertainties.
+
+    The CIF's bond table is the source of the ``(n)`` a deposition reports
+    per bond: the s.u. column when one is published (``_geom_bond_distance_su``,
+    then the legacy ``_geom_bond_esd``), otherwise the ``(4)`` parenthesised
+    inside the distance value — the SHELX/COD convention this repo's example
+    CIFs use.  The pair key is direction-agnostic and a duplicate pair (two
+    symmetry-distinct bonds) keeps every row, matched downstream by the
+    nearest published distance."""
+
+    @staticmethod
+    def _cif(atoms, bond_rows, su_tag=None):
+        lines = [
+            "data_geom_bond_esds",
+            "_cell_length_a 10.0",
+            "_cell_length_b 10.0",
+            "_cell_length_c 10.0",
+            "_cell_angle_alpha 90.0",
+            "_cell_angle_beta 90.0",
+            "_cell_angle_gamma 90.0",
+            "_symmetry_space_group_name_H-M 'P 1'",
+            "loop_",
+            "_atom_site_label",
+            "_atom_site_type_symbol",
+            "_atom_site_fract_x",
+            "_atom_site_fract_y",
+            "_atom_site_fract_z",
+            "_atom_site_occupancy",
+        ]
+        for label, element, x, y, z in atoms:
+            lines.append(f"{label} {element} {x:.6f} {y:.6f} {z:.6f} 1.0")
+        lines.append("loop_")
+        lines.extend(
+            [
+                "_geom_bond_atom_site_label_1",
+                "_geom_bond_atom_site_label_2",
+                "_geom_bond_distance",
+            ]
+        )
+        if su_tag is not None:
+            lines.append(su_tag)
+        for row in bond_rows:
+            lines.append(" ".join(str(value) for value in row))
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _result(bond_rows, su_tag=None):
+        cells = [("C1", "C", 0.100, 0.200, 0.300), ("C2", "C", 0.400, 0.500, 0.600)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "geom_bond_esds.cif")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(TestGeomBondEsds._cif(cells, bond_rows, su_tag))
+            return gw.load_structure(path)
+
+    def test_inline_parenthesised_esd(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372(4)")],
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("C1", "C2"): [(1.372, 0.004)]})
+
+    def test_pair_key_is_direction_agnostic(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("Na2", "Na", 0.1, 0.2, 0.3), ("O1", "O", 0.4, 0.5, 0.6)],
+                [("O1", "Na2", "2.388(3)")],
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("Na2", "O1"): [(2.388, 0.003)]})
+
+    def test_distance_su_column_wins_over_inline(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372(4)", "0.0025")],
+                su_tag="_geom_bond_distance_su",
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("C1", "C2"): [(1.372, 0.0025)]})
+
+    def test_legacy_esd_column(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372", "0.002")],
+                su_tag="_geom_bond_esd",
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("C1", "C2"): [(1.372, 0.002)]})
+
+    def test_question_mark_su_drops_only_that_row(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372", "0.002"), ("C2", "C3", "1.421", "?")],
+                su_tag="_geom_bond_distance_su",
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("C1", "C2"): [(1.372, 0.002)]})
+
+    def test_duplicate_pair_keeps_every_row(self):
+        # A pair at two symmetry positions is listed twice; both rows survive
+        # and the label picks the one nearest the drawn length.
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("Na1", "Na", 0.1, 0.2, 0.3), ("O1", "O", 0.4, 0.5, 0.6)],
+                [("Na1", "O1", "2.390(3)"), ("O1", "Na1", "2.406(5)")],
+            )
+        ).sole_block()
+        self.assertEqual(
+            gw._geom_bond_esds(block), {("Na1", "O1"): [(2.390, 0.003), (2.406, 0.005)]}
+        )
+
+    def test_no_loop_or_no_esd_reads_nothing(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372")],
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {})
+        # Brookite.cif publishes no _geom_bond loop at all.
+        self.assertEqual(gw.load_structure(os.path.join(EXAMPLES, "Brookite.cif"))["bond_esds"], [])
+
+    def test_load_structure_returns_json_safe_pairs(self):
+        result = self._result([("C1", "C2", "1.372(4)")])
+        self.assertEqual(result["bond_esds"], [["C1", "C2", [[1.372, 0.004]]]])
+
+
 def _read_structure(cif_path):
     """gemmi structure of one example CIF."""
     import gemmi

@@ -130,8 +130,10 @@ from .labels import (
     _labels_bond_coords,
     _labels_world_coords,
     _matrix_key,
+    _pair_bond_esd,
     _remove_labels_handler,
     _segments_from_meshes,
+    _stored_bond_esds,
     _update_display_labels,
 )
 from .materials import (
@@ -612,6 +614,7 @@ __all__ = [
     "_ortep_template_geometry",
     "_ortep_view_signature",
     "_p1_pool",
+    "_pair_bond_esd",
     "_pair_key",
     "_pairs_from_records",
     "_plane_normal",
@@ -654,6 +657,7 @@ __all__ = [
     "_srgb_to_linear",
     "_start_ortep_view_timer",
     "_stop_ortep_view_timer",
+    "_stored_bond_esds",
     "_stored_cell_matrix",
     "_structure_atom_count",
     "_structure_atoms",

@@ -20,6 +20,7 @@ site's source label for the initial import) is drawn next to the cursor with
 The picking core (``_hover_text``) is pure NumPy and unit-testable headless.
 """
 
+import json
 import math
 
 import blf
@@ -76,6 +77,52 @@ def _atom_bond_name(atom):
         if text.endswith(")") and "(" in text:
             text = text[: text.index("(")]
     return text or str(atom.get("element", "X"))
+
+
+def _stored_bond_esds(root):
+    """Published ``_geom_bond`` standard uncertainties of a structure.
+
+    The import operator persists the worker's ``bond_esds`` rows as
+    ``cgn_bond_esds``: ``[[label_a, label_b, [[distance, esd], ...]], ...]``
+    keyed by the plain atom labels.  Reloaded as
+    ``{sorted label pair: [(distance, esd), ...]}`` for the bond readout; an
+    older structure without the property yields ``{}`` and the labels fall
+    back to the propagated per-site esd, or no esd at all.
+    """
+    bond_esds = {}
+    raw = root.get("cgn_bond_esds", "")
+    if not raw:
+        return bond_esds
+    try:
+        rows = json.loads(raw)
+    except (TypeError, ValueError):
+        return bond_esds
+    for label_a, label_b, entries in rows:
+        key = tuple(sorted((str(label_a).strip(), str(label_b).strip())))
+        parsed = []
+        for distance, esd in entries:
+            try:
+                parsed.append((float(distance), float(esd)))
+            except (TypeError, ValueError):
+                continue
+        if parsed:
+            bond_esds[key] = parsed
+    return bond_esds
+
+
+def _pair_bond_esd(bond_esds, name_a, name_b, length):
+    """Published standard uncertainty of one bond, or ``None``.
+
+    Rows are keyed by the sorted plain label pair; when a pair carries more
+    than one row (two symmetry-distinct bonds between the same sites) the
+    row whose published distance lies nearest the drawn *length* is the one
+    being hovered — the two distances differ beyond their esds in practice.
+    """
+    names = tuple(sorted((str(name_a).strip(), str(name_b).strip())))
+    rows = bond_esds.get(names)
+    if not rows:
+        return None
+    return min(rows, key=lambda entry: abs(entry[0] - length))[1]
 
 
 def _hover_text(
@@ -247,7 +294,8 @@ def _labels_bond_coords(root, atoms):
     Everything frame-independent happens here once per key change: the drawn
     segments are filtered to what is actually on screen (hydrogens toggle,
     polyhedron spokes), each bond is named from its snapped atom pair (length
-    plus the propagated positional esd when the CIF publishes one, computed in
+    plus an esd — the published ``_geom_bond`` s.u. for that pair when the CIF
+    reports one, otherwise the positional-esd propagation, computed in
     one NumPy batch), and the endpoints are transformed into the structure
     Empty's frame.  The per-draw hover pass only projects these cached
     endpoints and picks the closest bond — the camera-dependent work in the
@@ -285,6 +333,7 @@ def _labels_bond_coords(root, atoms):
         return cached[1]
     segments = _hover_segments(root, atoms)
     cell_matrix = _stored_cell_matrix(root)
+    bond_esds = _stored_bond_esds(root)
     atom_by_key = {_bond_point_key(atom["cart"]): atom for atom in atoms}
     # Snapped bonds — both endpoints on atoms with fractional coordinates and a
     # cell matrix — get the exact length and the propagated positional esd.
@@ -331,7 +380,14 @@ def _labels_bond_coords(root, atoms):
         atom_b = atom_by_key.get(_bond_point_key(b))
         name_a = _atom_bond_name(atom_a) if atom_a is not None else element_a
         name_b = _atom_bond_name(atom_b) if atom_b is not None else element_b
-        text = _bond_label_text(length, esds.get(index), name_a, name_b)
+        # A published _geom_bond su for this exact pair wins over the
+        # propagated per-site esd: it is the crystallographer's own s.u. for
+        # the bond, matched by the nearest published distance when the pair
+        # occurs twice at two symmetry positions.
+        published = _pair_bond_esd(bond_esds, name_a, name_b, length)
+        text = _bond_label_text(
+            length, published if published is not None else esds.get(index), name_a, name_b
+        )
         transformed.append(
             (_bond_world_point(a, matrix, offset), _bond_world_point(b, matrix, offset), text)
         )

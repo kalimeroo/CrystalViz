@@ -923,6 +923,99 @@ def _site_positional_esds(block):
     return esds
 
 
+def _parenthesised_esd(text):
+    """Standard uncertainty parenthesised in a CIF value, or ``None``.
+
+    SHELX/COD bond tables write the s.u. inside the value itself —
+    ``1.943(2)`` for 1.943(2) Å — with no separate column, so the esd has to
+    be spliced out of the distance string.  The two figures are in the units
+    of the value's last decimal place (``(4)`` next to ``1.372`` means
+    0.004), so the digits are scaled by ``10⁻ᵈᵉᶜⁱᵐᵃˡˢ``.
+    """
+    text = str(text).strip()
+    if "(" not in text or not text.endswith(")"):
+        return None
+    mantissa = text[: text.index("(")]
+    digits = text[text.rindex("(") + 1 : -1].strip()
+    try:
+        decimals = len(mantissa.rpartition(".")[2]) if "." in mantissa else 0
+        esd = float(digits) * 10.0 ** -decimals
+    except (TypeError, ValueError):
+        return None
+    if esd > 0.0 and math.isfinite(esd):
+        return esd
+    return None
+
+
+def _cif_value_number(text):
+    """Float of a CIF value, tolerating a parenthesised esd suffix.
+
+    ``1.372`` and ``1.372(4)`` both parse to ``1.372``; anything else
+    (a ``?``, a missing cell) returns ``None``.
+    """
+    text = str(text).strip()
+    if "(" in text:
+        text = text[: text.index("(")].strip()
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _geom_bond_esds(block):
+    """Per-pair bond standard uncertainties from the ``_geom_bond`` loop.
+
+    Reads the published bond table (``_geom_bond_atom_site_label_1``,
+    ``_geom_bond_atom_site_label_2``, ``_geom_bond_distance``).  The s.u.
+    comes from ``_geom_bond_distance_su`` when the CIF publishes it (the
+    IUCr dictionary's current column), otherwise the legacy
+    ``_geom_bond_esd`` column, otherwise the ``(4)`` parenthesised in the
+    distance value itself — the SHELX/COD convention and the common case.
+
+    Returns ``{sorted label pair: [(distance, esd), ...]}`` with one entry
+    per table row: a pair can legitimately appear twice (two
+    symmetry-distinct bonds between the same sites, told apart by
+    ``_geom_bond_site_symmetry_2``), so each row is kept with its published
+    distance and the caller picks the row nearest its drawn bond.  Rows
+    with a missing or non-numeric distance or s.u. are dropped — a ``?`` in
+    the explicit s.u. column means that bond publishes no standard
+    uncertainty, so the bare length stays bare.
+    """
+    labels_a = [str(value).strip() for value in block.find_values("_geom_bond_atom_site_label_1")]
+    labels_b = [str(value).strip() for value in block.find_values("_geom_bond_atom_site_label_2")]
+    distances = list(block.find_values("_geom_bond_distance"))
+    if not (len(labels_a) == len(labels_b) == len(distances)):
+        return {}
+    column_esds = None
+    for tag in ("_geom_bond_distance_su", "_geom_bond_esd"):
+        values = list(block.find_values(tag))
+        if len(values) == len(distances):
+            column_esds = values
+            break
+    pairs = {}
+    for position, (label_a, label_b, raw_distance) in enumerate(
+        zip(labels_a, labels_b, distances, strict=False)
+    ):
+        if not label_a or not label_b:
+            continue
+        distance_text = str(raw_distance).strip()
+        distance = _cif_value_number(distance_text)
+        if distance is None or not (distance > 0.0 and math.isfinite(distance)):
+            continue
+        if column_esds is not None:
+            try:
+                esd = float(str(column_esds[position]).strip())
+            except (TypeError, ValueError):
+                esd = None
+        else:
+            esd = _parenthesised_esd(distance_text)
+        if esd is None or not (esd > 0.0 and math.isfinite(esd)):
+            continue
+        key = tuple(sorted((label_a, label_b)))
+        pairs.setdefault(key, []).append((distance, esd))
+    return pairs
+
+
 # Occupancy difference below which two disorder components count as equally
 # occupied: the unprimed label keeps the site.
 _DISORDER_OCCUPANCY_EPSILON = 1e-3
@@ -1248,6 +1341,7 @@ def load_structure(cif_path, block_name=None, keep_disorder=False):
         raise ValueError("The CIF atoms could not be placed in the unit cell.")
     space_group = structure.spacegroup
     charges = _atom_type_charges(block, structure)
+    bond_esds = _geom_bond_esds(block)
     return {
         "label": key,
         "space_group": f"{space_group.xhm()} (No. {space_group.number})",
@@ -1282,6 +1376,15 @@ def load_structure(cif_path, block_name=None, keep_disorder=False):
         "atom_type_charges": charges,
         "ionic_radii": _ionic_radii(charges),
         "metal_elements": _metal_elements(structure),
+        # The published _geom_bond standard uncertainties, JSON-safe:
+        # [[label_a, label_b, [[distance, esd], ...]], ...] keyed by the
+        # plain atom labels with the rows of duplicate symmetry pairs kept.
+        # The add-on matches them to the drawn bonds so the hover readout can
+        # carry the (n); an empty list is the common case for CIFs whose only
+        # esds are the per-site positional ones (handled on the Blender side).
+        "bond_esds": sorted(
+            [[pair[0], pair[1], [list(row) for row in rows]] for pair, rows in bond_esds.items()]
+        ),
     }
 
 

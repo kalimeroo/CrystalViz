@@ -762,6 +762,45 @@ def _symmetry_rotation(operation):
     return [[float(flattened[row * 3 + column]) / 24.0 for column in range(3)] for row in range(3)]
 
 
+def _symmetry_triplet(rotation, translation):
+    """Format a symmetry operation like gemmi's ``Op.triplet()``.
+
+    *rotation* is the 3x3 0/+1/-1 matrix (already the DEN-scaled gemmi entries
+    divided by 24) and *translation* the three per-row lattice terms in 24ths.
+    Each row is its signed axis terms with the translation reduced against the
+    24ths denominator appended after the last one, so a hexagonal row formats
+    as ``x-y+1/3`` exactly as gemmi writes it.  Returns ``None`` when a
+    rotation entry is not 0/+1/-1 (not a plain lattice operation), so callers
+    can fall back to a plain label.
+    """
+    for row in rotation:
+        for coefficient in row:
+            if coefficient not in (-1, 0, 1):
+                return None
+    rows = []
+    for row, twentyfourths in zip(rotation, translation, strict=True):
+        terms = []
+        for axis, coefficient in enumerate(row):
+            if coefficient == 0:
+                continue
+            symbol = "xyz"[axis]
+            if coefficient == 1:
+                terms.append(symbol if not terms else f"+{symbol}")
+            else:
+                terms.append(f"-{symbol}")
+        fraction = ""
+        if twentyfourths:
+            divisor = math.gcd(abs(twentyfourths), 24)
+            numerator = twentyfourths // divisor
+            denominator = 24 // divisor
+            if denominator == 1:
+                fraction = f"{numerator:+d}"
+            else:
+                fraction = f"{numerator:+d}/{denominator}"
+        rows.append("".join(terms) + fraction)
+    return ",".join(rows)
+
+
 def _site_u_cart(site, unit_cell, operation=None):
     """Cartesian ADP tensor (U11, U22, U33, U12, U13, U23) in A^2.
 
@@ -1119,6 +1158,14 @@ def _p1_sites(structure, unit_cell, skip_labels=frozenset(), positional_esds=Non
         if positional_esds is not None:
             frac_esd = positional_esds.get(site.label)
         for image, operation in _expand_site(ops, unit_cell, frac):
+            raw = operation.apply_to_xyz(frac)
+            rotation = [
+                [int(round(coefficient / 24.0)) for coefficient in row] for row in operation.rot
+            ]
+            translation = [
+                int(operation.tran[axis]) - 24 * int(round(raw[axis] - image[axis]))
+                for axis in range(3)
+            ]
             site_data = {
                 "label": site.label,
                 "source_label": site.label,
@@ -1127,6 +1174,13 @@ def _p1_sites(structure, unit_cell, skip_labels=frozenset(), positional_esds=Non
                 "occupancy": float(site.occ),
                 "vdw_radius": vdw_radius,
                 "covalent_radius": covalent_radius,
+                # The generating symmetry operation, JSON-safe: the 0/+1/-1
+                # rotation matrix and the translation in 24ths with the P1
+                # wrap shift folded in (so the operation maps the ASU
+                # coordinate exactly onto this wrapped image; the Blender side
+                # adds 24 * growth translation to label grown instances).
+                "rotation": rotation,
+                "translation": translation,
             }
             if frac_esd is not None:
                 site_data["frac_esd"] = frac_esd

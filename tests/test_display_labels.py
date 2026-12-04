@@ -109,7 +109,7 @@ check("and stops it again", crystalviz.labels._LABELS_HANDLE is None)
 # ---- 3: the pure hover pick core (no Blender data needed) -------------------
 print("\n=== hover pick core ===")
 atoms = [
-    {"cart": (0.0, 0.0, 0.0), "label": "C2 [P1:1; 0,0,0]"},
+    {"cart": (0.0, 0.0, 0.0), "label": "C2(x+1, y, z)"},
     {"cart": (0.5, 0.0, 0.0), "label": "", "element": "N"},
     {"cart": (-0.4, 0.0, 0.0), "source_label": "O1"},
 ]
@@ -134,7 +134,7 @@ hover = crystalviz._hover_text
 picked = hover((50.0, 50.0), atoms, coords, identity(), width, height)
 check(
     "grew-instance label round-trips verbatim",
-    picked == "C2 [P1:1; 0,0,0]",
+    picked == "C2(x+1, y, z)",
     repr(picked),
 )
 picked = hover((52.5, 50.0), atoms, coords, identity(), width, height)
@@ -146,14 +146,12 @@ check("cursor beyond the pixel radius picks nothing", picked is None, repr(picke
 
 hidden = np.asarray([True, True, False])
 picked = hover((48.0, 50.0), atoms, coords, identity(), width, height, visible=hidden)
-check(
-    "an atom under the cursor that is hidden is skipped", picked == "C2 [P1:1; 0,0,0]", repr(picked)
-)
+check("an atom under the cursor that is hidden is skipped", picked == "C2(x+1, y, z)", repr(picked))
 # Same cursor as the plain pick above, but the nearest atom (N) is now hidden:
 # the pick must fall to the next visible atom instead.
 hidden2 = np.asarray([True, False, True])
 picked = hover((52.5, 50.0), atoms, coords, identity(), width, height, visible=hidden2)
-check("a hidden near atom leaves the next visible one", picked == "C2 [P1:1; 0,0,0]", repr(picked))
+check("a hidden near atom leaves the next visible one", picked == "C2(x+1, y, z)", repr(picked))
 
 # Equal pixels at different depths: the frontmost (smallest depth) wins.
 depth_atoms = [
@@ -179,7 +177,7 @@ check("an empty projection yields no label", picked is None, repr(picked))
 print("\n=== label fallback rules ===")
 check(
     "grown label kept verbatim",
-    crystalviz._atom_label({"label": "Fe1 [P1:0; 1,2,3]"}) == "Fe1 [P1:0; 1,2,3]",
+    crystalviz._atom_label({"label": "Fe1(x+1, y+2, z+3)"}) == "Fe1(x+1, y+2, z+3)",
 )
 check(
     "empty label falls back to source_label",

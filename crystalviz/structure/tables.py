@@ -20,6 +20,7 @@ def _materialize_atoms(sites, cell_matrix, instances, initial_count=0):
     """
     atoms = []
     count = len(instances) - len(instances) % 4
+    symmetry_triplet = None
     for index, offset in enumerate(range(0, count, 4)):
         site_index = int(instances[offset])
         if not 0 <= site_index < len(sites):
@@ -47,11 +48,29 @@ def _materialize_atoms(sites, cell_matrix, instances, initial_count=0):
             }
         )
         if index >= initial_count:
-            atom["label"] = (
-                f"{site.get('source_label', site.get('label', 'X'))} "
-                f"[P1:{site_index}; {translation[0]},"
-                f"{translation[1]},{translation[2]}]"
-            )
+            # A grown atom is labelled with its generating symmetry position,
+            # e.g. "C1(x+1, y-1/2, -z+3)": the operator stored per site at
+            # import, with the growth translation folded into its lattice
+            # term.  Older stored structures carry no per-site operator and
+            # keep the plain label.
+            source = site.get("source_label", site.get("label", "X"))
+            rotation = site.get("rotation")
+            base_tran = site.get("translation")
+            if (
+                isinstance(rotation, list)
+                and len(rotation) == 3
+                and all(isinstance(row, list) and len(row) == 3 for row in rotation)
+                and isinstance(base_tran, list)
+                and len(base_tran) == 3
+            ):
+                if symmetry_triplet is None:
+                    symmetry_triplet = _gemmi_worker()._symmetry_triplet
+                grown_tran = [
+                    int(base_tran[axis]) + 24 * int(translation[axis]) for axis in range(3)
+                ]
+                triplet = symmetry_triplet(rotation, grown_tran)
+                if triplet is not None:
+                    atom["label"] = f"{source}({triplet.replace(',', ', ')})"
         atoms.append(atom)
     return atoms
 

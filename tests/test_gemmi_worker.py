@@ -974,6 +974,115 @@ class TestPositionalEsds(unittest.TestCase):
         )
 
 
+def _read_structure(cif_path):
+    """gemmi structure of one example CIF."""
+    import gemmi
+
+    document = gemmi.cif.read(cif_path)
+    return gemmi.make_small_structure_from_block(document.sole_block())
+
+
+def _sites_with_operators(cif_path):
+    """Mirror the worker's P1 expansion: {rounded image: (label, op)}."""
+    structure = _read_structure(cif_path)
+    ops = gw._space_group_ops(structure)
+    unit_cell = gw._UnitCell(structure.cell.parameters)
+    expanded = {}
+    for site in structure.sites:
+        frac = [float(value) for value in site.fract]
+        for image, operation in gw._expand_site(ops, unit_cell, frac):
+            expanded[tuple(round(v, 9) for v in image)] = (site.label, site.fract, operation)
+    return structure, expanded
+
+
+class TestSymmetrySiteLabels(unittest.TestCase):
+    """Grown-atom labels carry the generating symmetry position.
+
+    Each P1 site stores its 0/+1/-1 ``rotation`` and the per-row translation
+    in 24ths (the P1 wrap shift folded in), and the Blender side folds the
+    growth translation into the lattice term to label a grown atom as e.g.
+    ``C1(x+1, y-1/2, -z+3)``.  All the composition math is bpy-free, so it is
+    pinned here: the triplet format against gemmi itself, the per-site stored
+    operation against the real expansion, and the growth fold against the
+    displayed instance position.
+    """
+
+    def test_triplet_matches_gemmi_exactly(self):
+        import gemmi
+
+        triplets = (
+            "x,y,z",
+            "-y,x-y,z",
+            "-x+y,-x,z",
+            "-x,-y,z",
+            "y,-x+y,z",
+            "x-y,x,z",
+            "x-y+1/3,z,x",
+            "-y+1/2,x-y,z",
+            "-x+y-1/3,-x,z",
+            "-x+1/3,y-1/3,z",
+            "x-1,y+1/2,z",
+            "x+1,y-1/2,-z+3",
+        )
+        for triplet in triplets:
+            operation = gemmi.Op(triplet)
+            rotation = [[int(round(c / 24)) for c in row] for row in operation.rot]
+            translation = list(operation.tran)
+            formatted = gw._symmetry_triplet(rotation, translation)
+            self.assertEqual(formatted, triplet, triplet)
+            self.assertEqual(gemmi.Op(formatted).triplet(), triplet)
+
+    def test_triplet_rejects_non_lattice_rotation(self):
+        # Only 0/+1/-1 entries are crystallographic lattice operations.
+        self.assertIsNone(gw._symmetry_triplet([[2, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0]))
+        self.assertIsNone(gw._symmetry_triplet([[1, 0, 0], [0, 2, 0], [0, 0, 1]], [24, -12, 0]))
+
+    def test_sites_carry_the_generating_operation(self):
+        # Brookite (P b c a) and Graphite (P 6_3/mmc, hex two-coefficient
+        # rotation rows with 1/3 fractions) exercise plain, negative and hex
+        # rows with and without lattice translations.
+        for name in ("Brookite.cif", "Graphite.cif"):
+            with self.subTest(name=name):
+                result = gw.load_structure(os.path.join(EXAMPLES, name))
+                structure, expanded = _sites_with_operators(os.path.join(EXAMPLES, name))
+                self.assertEqual(len(result["sites"]), len(expanded), name)
+                for site in result["sites"]:
+                    key = tuple(round(v, 9) for v in site["frac"])
+                    self.assertIn(key, expanded, site["label"])
+                    label, asu_frac, operation = expanded[key]
+                    self.assertEqual(label, site["label"])
+                    raw = operation.apply_to_xyz([float(v) for v in asu_frac])
+                    wrap = [int(round(raw[a] - site["frac"][a])) for a in range(3)]
+                    expected_rotation = [[int(round(c / 24)) for c in row] for row in operation.rot]
+                    expected_translation = [int(operation.tran[a]) - 24 * wrap[a] for a in range(3)]
+                    self.assertEqual(site["rotation"], expected_rotation, site["label"])
+                    self.assertEqual(site["translation"], expected_translation, site["label"])
+
+    def test_growth_translation_folds_into_the_label(self):
+        # A grown atom's stored operator plus 24 * growth translation must map
+        # the generating ASU position onto the displayed instance position.
+        import gemmi
+
+        for name in ("Brookite.cif", "Graphite.cif"):
+            result = gw.load_structure(os.path.join(EXAMPLES, name))
+            _structure, expanded = _sites_with_operators(os.path.join(EXAMPLES, name))
+            for site in result["sites"]:
+                key = tuple(round(v, 9) for v in site["frac"])
+                _label, asu_frac, _operation = expanded[key]
+                for growth in ((1, 0, 0), (0, 0, 1), (-1, 2, 1)):
+                    triplet = gw._symmetry_triplet(
+                        site["rotation"],
+                        [site["translation"][a] + 24 * growth[a] for a in range(3)],
+                    )
+                    self.assertIsNotNone(triplet, site["label"])
+                    composed = gemmi.Op(triplet).apply_to_xyz([float(v) for v in asu_frac])
+                    wanted = [site["frac"][a] + growth[a] for a in range(3)]
+                    for axis in range(3):
+                        self.assertAlmostEqual(
+                            composed[axis], wanted[axis], places=5, msg=site["label"]
+                        )
+
+
 def _esd_cif(rows, cell=(10.0, 10.0, 10.0)):
     """P 1 CIF from ``(label, element, x, y, z, esd_triplet)`` rows.
 

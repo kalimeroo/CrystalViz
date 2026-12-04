@@ -344,8 +344,10 @@ def _build_polyhedra_objects(
         rep_atom = atoms[rep_center]
         element = str(rep_atom.get("element", "X")).upper()
 
-        # Canonical site label: strip the [P1:...] translation suffix so all
-        # images of the same site share one style and one panel entry.
+        # Canonical site label: normally the plain ``source_label``; the
+        # split fallback also strips a stored "[P1:...]" translation suffix
+        # from pre-split structures so all images of the same site share one
+        # style and one panel entry.
         raw_label = str(rep_atom.get("source_label", rep_atom.get("label", "")) or "").strip()
         site_label = raw_label.split(" [")[0] if " [" in raw_label else raw_label
 

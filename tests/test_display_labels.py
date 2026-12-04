@@ -419,6 +419,55 @@ if pixel is not None:
         hover is not None and not hover.endswith(" Å"),
         repr(hover),
     )
+
+# ---- 10: fill→regrow bond-hover freshness (stale label-cache regression) ----
+print("\n=== bond label cache refreshes when bonds are rebuilt without a revision bump ===")
+# A fill clears the bonds and bumps the structure revision, so the bond-label
+# cache legitimately stores an empty set under the new key.  A regrow that
+# adds no new atoms (a finite molecule that does not pack again) then rebuilds
+# the bond objects *in place* -- `_bond_objects` full build -- without bumping
+# the revision, so the old key must still refresh on the spatial-cache
+# identity alone (it is replaced on every full build and nulled by
+# `_clear_bonds`).  Otherwise the stale [] hides the freshly drawn bonds until
+# the user re-toggles Display labels, which clears `_LABELS_CACHE`.
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.cgn_bond_style = "SINGLE_COLOR"
+bpy.ops.cgn.import_cif(filepath=_env.cif("multiple_bonds.cif"))
+root = bpy.data.collections.get(scene.cgn_active_structure)
+atoms = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms)
+revision_before = int(root.get("cgn_revision", 0))
+# Poison the cache exactly like the user session: `_labels_bond_coords` runs
+# while the structure is bond-less (import/fill state) and stores (key, []).
+poisoned = crystalviz._labels_bond_coords(root, atoms)
+check(
+    "bond-less structure yields no bond coords (cache poisoned)",
+    not poisoned,
+    str(len(poisoned)),
+)
+# The grow-with-no-new-atoms fallback builds the full bond set via
+# `_bond_objects` without `_set_instances` (no revision bump) and without any
+# labels-state change — the exact repair that used to require re-toggling.
+crystalviz._bond_objects(root, atoms, scene.cgn_connectivity_pairs)
+bpy.context.view_layer.update()
+check(
+    "bond build under the same revision still refreshes the label cache",
+    bool(crystalviz._labels_bond_coords(root, atoms)),
+    "bond coords stayed empty",
+)
+check(
+    "the structure revision was not bumped by the bond build",
+    int(root.get("cgn_revision", 0)) == revision_before,
+    f"rev {revision_before} -> {root.get('cgn_revision', 0)}",
+)
+# And clearing the bonds (the fill side) makes the cache drop them again:
+crystalviz._clear_bonds(root)
+check(
+    "cleared bonds drop the cached bond coords",
+    not crystalviz._labels_bond_coords(root, atoms),
+    "stale segments survived the clear",
+)
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")
 sys.exit(1 if FAILURES else 0)

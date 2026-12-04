@@ -237,15 +237,29 @@ def _labels_bond_coords(root, atoms):
     The key covers the structure identity/revision, the Empty transform and
     the two scene booleans that filter the segments, so a rebuild, a user
     transform or a visibility toggle recomputes while idle draws reuse it.
+    The bond geometry itself is pinned through the spatial cache's identity:
+    ``_BOND_SPATIAL_CACHE`` is replaced by every full bond build and nulled
+    by ``_clear_bonds``, while grow-with-no-new-atoms, model changes and
+    bond-style rebuilds rewrite the bond objects without bumping the
+    structure revision — so without that fingerprint a fill's ``[]`` (bonds
+    legitimately cleared) could be served for the freshly drawn bonds of a
+    regrow, and bond hovers would only come back after re-toggling the
+    labels checkbox.
     """
     matrix = _structure_world_matrix(root)
     offset = _structure_origin_offset_display(root)
+    root_id = root.get("cgn_instance_id", root.name)
+    spatial = _bonds._BOND_SPATIAL_CACHE
+    bonds_fingerprint = (
+        None if spatial is None or spatial.get("root_id") != root_id else id(spatial)
+    )
     key = (
         _structure_cache_key(root),
         _matrix_key(matrix),
         None if offset is None else tuple(offset),
         _show_hydrogens(),
         _hide_polyhedron_bonds(),
+        bonds_fingerprint,
     )
     cached = _LABELS_CACHE.get("bond_coords")
     if cached is not None and cached[0] == key:

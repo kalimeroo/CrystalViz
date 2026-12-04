@@ -501,6 +501,13 @@ for a first run.
   pick, coincident strokes resolve by depth) and a mesh-fallback end-to-end
   (bond objects built headless, `_BOND_SPATIAL_CACHE` nulled, segments and
   labels recovered from the meshes, atom hover still winning over a bond).
+  A stale-cache regression pins the fill→regrow repair: the label cache is
+  keyed on the spatial cache's identity as well as the structure revision,
+  because a fill clears the bonds and bumps the revision while a regrow that
+  adds no new atoms rebuilds the bond objects without a revision bump — so
+  the freshly drawn bonds must still refresh the label cache under the old
+  key (before, that state hid every bond label until the checkbox was
+  re-toggled, which cleared `_LABELS_CACHE`).
 
 ## Ordered suites
 

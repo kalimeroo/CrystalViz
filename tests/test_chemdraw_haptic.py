@@ -12,13 +12,15 @@ This suite covers the pure helper (``_haptic_bonds`` picks the metal and the
 centroid and the suppressed M-C pairs; ``_haptic_dot_segments`` tiles the line
 into long dots) and the end-to-end path on ``Ferrocene.cif``: the toggle
 gates the object, the ring's metal->ring-atom sigma bonds disappear while the
-haptic bond is shown, the radius updater rescales it without a rebuild, the
-dots borrow the normal bond colouring (single-colour style -> the bond colour,
-two-colour style -> the metal's element material) unless a custom Haptic
-Color overrides them in both styles, and the dots never leak into the spatial
-cache (so a later grow reclassifies without mistaking a dot for a metal-metal
-bond) while the suppressed M-C bonds stay in it (the hover overlay filters
-them against the stored mask).
+haptic bond is shown, the dots' tube ends are capped in the geometry nodes
+(the shared bond group's Fill Caps input, on for the haptic modifier only),
+the radius updater rescales it without a rebuild, the dots borrow the normal
+bond colouring (single-colour style -> the bond colour, two-colour style ->
+the metal's element material) unless a custom Haptic Color overrides them in
+both styles, and the dots never leak into the spatial cache (so a later grow
+reclassifies without mistaking a dot for a metal-metal bond) while the
+suppressed M-C bonds stay in it (the hover overlay filters them against the
+stored mask).
 
 Run:
   blender --background --factory-startup --python test_chemdraw_haptic.py
@@ -60,6 +62,25 @@ def haptic_objects(root):
 
 def fe_c_objects(root):
     return [o for o in bond_objects(root) if str(o.get("cgn_pair")) == "C|FE"]
+
+
+def modifier_input(obj, name):
+    """Value of a Geometry-Nodes modifier input, or None when not set."""
+    node_group = obj.modifiers[0].node_group
+    if node_group is None:
+        return None
+    identifier = None
+    for item in node_group.interface.items_tree:
+        if item.item_type == "SOCKET" and item.in_out == "INPUT" and item.name == name:
+            identifier = item.identifier
+            break
+    if identifier is None:
+        return None
+    inputs = getattr(getattr(obj.modifiers[0], "properties", None), "inputs", None)
+    input_value = getattr(inputs, identifier)
+    if input_value is not None and hasattr(input_value, "value"):
+        return input_value.value
+    return obj.modifiers[0].get(identifier)
 
 
 def ring_points(count, radius=1.2):
@@ -226,6 +247,11 @@ check(
     len(fe_c_objects(root)) >= 1,
     str(len(fe_c_objects(root))),
 )
+check(
+    "haptic bonds off: plain bond tubes keep open caps",
+    all(modifier_input(obj, "Fill Caps") in (None, False) for obj in fe_c_objects(root)),
+    str([modifier_input(obj, "Fill Caps") for obj in fe_c_objects(root)]),
+)
 
 scene.cgn_haptic_bonds = True
 crystalviz._rebuild_bonds(scene)
@@ -244,6 +270,11 @@ if objects:
         str(obj.get("cgn_pair")),
     )
     check("haptic object draws dots", len(obj.data.edges) > 0, str(len(obj.data.edges)))
+    check(
+        "haptic dots have filled caps in the geometry nodes",
+        modifier_input(obj, "Fill Caps") is True,
+        str(modifier_input(obj, "Fill Caps")),
+    )
     try:
         pairs = json.loads(obj.get("cgn_haptic_bonds", "[]"))
     except (TypeError, ValueError):

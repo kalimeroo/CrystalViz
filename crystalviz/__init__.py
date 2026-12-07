@@ -150,6 +150,7 @@ from .materials import (
     _principled_shader,
 )
 from .nodes import (
+    _ensure_fill_caps_socket,
     _make_node_group,
     _make_polyhedra_node_group,
     _make_unit_cell_node_group,
@@ -580,6 +581,7 @@ __all__ = [
     "_ellipsoid_probability_factor",
     "_enabled_pair_windows",
     "_enforce_uniform_structure_scale",
+    "_ensure_fill_caps_socket",
     "_ensure_ortep_template",
     "_ensure_shade_smooth",
     "_ensure_structure_root_object",

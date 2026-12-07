@@ -25,6 +25,8 @@ def _make_node_group(name, is_bond_group):
     if node_group is not None:
         if not is_bond_group:
             _ensure_shade_smooth(node_group)
+        if is_bond_group:
+            _ensure_fill_caps_socket(node_group)
         # Re-apply the scene's quality preset instead of hardcoding the
         # defaults: this helper is called on every rebuild (import, model
         # change, grow, selection highlight), and it must never silently
@@ -43,6 +45,12 @@ def _make_node_group(name, is_bond_group):
     material_in = node_group.interface.new_socket(
         name="Material", in_out="INPUT", socket_type="NodeSocketMaterial"
     )
+    fill_caps_in = None
+    if is_bond_group:
+        fill_caps_in = node_group.interface.new_socket(
+            name="Fill Caps", in_out="INPUT", socket_type="NodeSocketBool"
+        )
+        fill_caps_in.default_value = False
     geometry_out = node_group.interface.new_socket(
         name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry"
     )
@@ -67,6 +75,7 @@ def _make_node_group(name, is_bond_group):
         links.new(mesh_to_curve.outputs["Curve"], curve_to_mesh.inputs["Curve"])
         links.new(profile.outputs["Curve"], curve_to_mesh.inputs["Profile Curve"])
         links.new(group_in.outputs[radius_in.identifier], profile.inputs["Radius"])
+        links.new(group_in.outputs[fill_caps_in.identifier], curve_to_mesh.inputs["Fill Caps"])
         links.new(curve_to_mesh.outputs["Mesh"], set_material.inputs["Geometry"])
         links.new(group_in.outputs[material_in.identifier], set_material.inputs["Material"])
         links.new(set_material.outputs["Geometry"], group_out.inputs[geometry_out.identifier])
@@ -89,6 +98,38 @@ def _make_node_group(name, is_bond_group):
         links.new(instance.outputs["Instances"], group_out.inputs[geometry_out.identifier])
     _apply_quality_settings(getattr(bpy.context, "scene", None))
     return node_group
+
+
+def _ensure_fill_caps_socket(node_group):
+    """Add the Fill Caps interface input to an older bond group in place.
+
+    A bond group saved in a previous add-on version (or an older .blend)
+    predates the Fill Caps input; the haptic modifier sets it per object, so
+    a missing socket is added with its default (False -- normal bonds and the
+    delocalised dashes stay open tubes) and wired to the Curve to Mesh node
+    exactly like a fresh build.  Nodes in an existing group are shared by
+    every bond object, so the socket and link are created once.
+    """
+    for item in node_group.interface.items_tree:
+        if item.item_type == "SOCKET" and item.in_out == "INPUT" and item.name == "Fill Caps":
+            return
+    fill_caps_in = node_group.interface.new_socket(
+        name="Fill Caps", in_out="INPUT", socket_type="NodeSocketBool"
+    )
+    fill_caps_in.default_value = False
+    group_in = next(
+        (node for node in node_group.nodes if node.bl_idname == "NodeGroupInput"),
+        None,
+    )
+    curve_to_mesh = next(
+        (node for node in node_group.nodes if node.bl_idname == "GeometryNodeCurveToMesh"),
+        None,
+    )
+    if group_in is not None and curve_to_mesh is not None and "Fill Caps" in curve_to_mesh.inputs:
+        node_group.links.new(
+            group_in.outputs[fill_caps_in.identifier],
+            curve_to_mesh.inputs["Fill Caps"],
+        )
 
 
 def _make_unit_cell_node_group():

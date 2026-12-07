@@ -876,7 +876,17 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
             obj["cgn_base_radius"] = haptic_bond_radius
             _link_structure_object(root, obj)
             material = _haptic_bond_material(scene, entries)
-            _add_geometry_nodes_modifier(obj, node_group, haptic_bond_radius, material)
+            # The dots are free-floating short tubes, unlike an order-1 bond
+            # whose ends hide inside the atoms: fill the caps so each dot reads
+            # as a closed bevel instead of an open straw (the shared bond node
+            # group defaults Fill Caps to False for every other bond).
+            _add_geometry_nodes_modifier(
+                obj,
+                node_group,
+                haptic_bond_radius,
+                material,
+                fill_caps=True,
+            )
     root["cgn_bond_settings_signature"] = settings_signature
     if _BOND_SPATIAL_CACHE is not None and _BOND_SPATIAL_CACHE.get("root_id") == root_id:
         # Remember the cart-space segments this call left on screen so the next
@@ -1119,6 +1129,10 @@ def _update_haptic_bond_style(scene, context):
             if modifier.type == "NODES" and modifier.node_group is not None:
                 _set_modifier_input(modifier, modifier.node_group, "Radius", radius)
                 _set_modifier_input(modifier, modifier.node_group, "Material", material)
+                # Mirror the creation path: a style refresh never strips the
+                # dot caps (an object saved before this feature, or the fold
+                # path reusing an existing modifier, re-applies them here).
+                _set_modifier_input(modifier, modifier.node_group, "Fill Caps", True)
         obj.update_tag(refresh={"OBJECT", "DATA"})
     if context.view_layer is not None:
         context.view_layer.update()

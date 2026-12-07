@@ -28,6 +28,7 @@ def _add_geometry_nodes_modifier(
     probability=None,
     inner_material=None,
     ellipse_material=None,
+    fill_caps=None,
 ):
     modifier = obj.modifiers.new("Geometry Nodes", "NODES")
     modifier.node_group = node_group
@@ -41,3 +42,5 @@ def _add_geometry_nodes_modifier(
         _set_modifier_input(modifier, node_group, "Inner Face Material", inner_material)
     if ellipse_material is not None:
         _set_modifier_input(modifier, node_group, "Ellipse Material", ellipse_material)
+    if fill_caps is not None:
+        _set_modifier_input(modifier, node_group, "Fill Caps", fill_caps)

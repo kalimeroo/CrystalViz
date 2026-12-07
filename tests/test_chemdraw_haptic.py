@@ -9,11 +9,15 @@ drawn as a dotted bond from the metal atom to the ring's centre of gravity
 centre->ligand spokes of a coordination polyhedron.
 
 This suite covers the pure helper (``_haptic_bonds`` picks the metal and the
-centroid; ``_haptic_dot_segments`` tiles the line into short dots) and the
-end-to-end path on ``Ferrocene.cif``: the toggle gates the object, the radius
-updater rescales it without a rebuild, and the dots never leak into the
-spatial cache (so a later grow reclassifies without mistaking a dot for a
-metal-metal bond).
+centroid and the suppressed M-C pairs; ``_haptic_dot_segments`` tiles the line
+into short dots) and the end-to-end path on ``Ferrocene.cif``: the toggle
+gates the object, the ring's metal->ring-atom sigma bonds disappear while the
+haptic bond is shown, the radius updater rescales it without a rebuild, the
+dots borrow the normal bond colouring (single-colour style -> the bond colour,
+two-colour style -> the metal's element material), and the dots never leak
+into the spatial cache (so a later grow reclassifies without mistaking a dot
+for a metal-metal bond) while the suppressed M-C bonds stay in it (the hover
+overlay filters them against the stored mask).
 
 Run:
   blender --background --factory-startup --python test_chemdraw_haptic.py
@@ -51,6 +55,10 @@ def bond_objects(root):
 
 def haptic_objects(root):
     return [o for o in bond_objects(root) if o.get("cgn_haptic_bond")]
+
+
+def fe_c_objects(root):
+    return [o for o in bond_objects(root) if str(o.get("cgn_pair")) == "C|FE"]
 
 
 def ring_points(count, radius=1.2):
@@ -118,11 +126,33 @@ bonds += [(f"C{index}", "FE0") for index in range(5)]
 haptic = haptic_of(elements, points, bonds)
 check("Fe-Cp yields one haptic bond", len(haptic) == 1, str(len(haptic)))
 if haptic:
-    metal, centroid, metal_element, ring_element = haptic[0]
+    metal, centroid, metal_element, ring_element, hidden = haptic[0]
     check("haptic metal is the iron", metal_element == "FE", str(metal_element))
     check("haptic metal sits on the Fe atom", near(metal, points["FE0"]), str(metal))
     check("haptic ring is carbon", ring_element == "C", str(ring_element))
     check("centroid is the ring centre", near(centroid, (0.0, 0.0, 0.0)), str(centroid))
+    check(
+        "the five M-C sigma bonds are hidden",
+        len(hidden) == 5,
+        str(len(hidden)),
+    )
+    if len(hidden) == 5:
+        fe_display = crystalviz._bond_point_key(crystalviz._display_point(points["FE0"]))
+        carbon_displays = {
+            crystalviz._bond_point_key(crystalviz._display_point(point))
+            for point in (points[f"C{index}"] for index in range(5))
+        }
+        pairs = {frozenset(pair) for pair in hidden}
+        check(
+            "every hidden pair joins the Fe with one ring carbon",
+            all(fe_display in pair and not pair.isdisjoint(carbon_displays) for pair in pairs),
+            str(pairs),
+        )
+        check(
+            "hidden pairs are distinct per ring atom",
+            len(pairs) == 5,
+            str(len(pairs)),
+        )
 
 # ------------------------------------------------------ plain benzene control
 # No metal anywhere: a carbocycle must not produce any haptic bond.
@@ -189,11 +219,21 @@ crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
 crystalviz._rebuild_bonds(scene)
 
 check("haptic bonds off: no haptic object", not haptic_objects(root))
+check(
+    "haptic bonds off: M-C sigma bonds are drawn",
+    len(fe_c_objects(root)) >= 1,
+    str(len(fe_c_objects(root))),
+)
 
 scene.cgn_haptic_bonds = True
 crystalviz._rebuild_bonds(scene)
 objects = haptic_objects(root)
 check("haptic bonds on: one haptic object", len(objects) == 1, str(len(objects)))
+check(
+    "haptic bonds on: M-C sigma bonds are suppressed",
+    not fe_c_objects(root),
+    str(len(fe_c_objects(root))),
+)
 if objects:
     obj = objects[0]
     check(
@@ -212,6 +252,21 @@ if objects:
         all(len(entry) == 4 and entry[2] == "FE" and entry[3] == "C" for entry in pairs),
         str(pairs),
     )
+    try:
+        hidden = json.loads(obj.get("cgn_haptic_hidden", "[]"))
+    except (TypeError, ValueError):
+        hidden = []
+    check(
+        "the two rings' ten M-C bonds are the stored mask",
+        len(hidden) == 10,
+        str(len(hidden)),
+    )
+    mask = crystalviz._haptic_hidden_keys(root)
+    check(
+        "hover mask reads back ten display pairs",
+        len(mask) == 10,
+        str(len(mask)),
+    )
     base = float(obj["cgn_haptic_base_bond_radius"])
     # The radius updater rescales without a rebuild: the stored pairs plus the
     # scale reproduce the modifier radius exactly.
@@ -228,6 +283,23 @@ if objects:
         abs(float(obj["cgn_base_radius"]) - base) < 1e-6,
         f"{obj['cgn_base_radius']} vs {base}",
     )
+    # The haptic dots borrow the normal bond colouring: the scene bond colour
+    # in single-colour style, the metal's element material in two-colour style.
+    crystalviz._update_haptic_bond_style(scene, bpy.context)
+    material = crystalviz._haptic_bond_material(scene, pairs)
+    check(
+        "single-colour style: haptic material is the bond material",
+        material.name == "CGN_Haptic_Bond_Mat",
+        material.name,
+    )
+    scene.cgn_bond_style = "TWO_COLOR"
+    material = crystalviz._haptic_bond_material(scene, pairs)
+    check(
+        "two-colour style: haptic material is the metal's element material",
+        material.name == "CGN_Mat_FE",
+        material.name,
+    )
+    scene.cgn_bond_style = "SINGLE_COLOR"
 
 # The dot segments must never enter the spatial cache: they are display-only,
 # so a later grow reclassifies the union graph with no Fe-Fe dot edges in it.
@@ -237,10 +309,22 @@ check(
     all(str(segment[2]).upper() != "FE" or str(segment[3]).upper() != "FE" for segment in drawn),
     str(len(drawn)),
 )
+# The cache still holds the (unfiltered) M-C bonds: the hover overlay filters
+# them against the mask, and the drawn objects are the source of truth.
+check(
+    "spatial cache keeps the M-C bonds (labels apply the mask)",
+    any({str(segment[2]).upper(), str(segment[3]).upper()} == {"FE", "C"} for segment in drawn),
+    str(len(drawn)),
+)
 
 scene.cgn_haptic_bonds = False
 crystalviz._rebuild_bonds(scene)
 check("haptic bonds off again: object removed", not haptic_objects(root))
+check(
+    "haptic bonds off again: M-C bonds are drawn again",
+    len(fe_c_objects(root)) >= 1,
+    str(len(fe_c_objects(root))),
+)
 
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "ALL PASS" if not FAILURES else "FAIL")

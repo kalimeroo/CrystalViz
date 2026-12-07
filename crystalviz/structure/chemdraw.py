@@ -13,6 +13,7 @@ from ..constants import (
     _CHEMDRAW_DASH_LENGTH,
     _HAPTIC_DASH_GAP,
     _HAPTIC_DASH_LENGTH,
+    _display_point,
 )
 from .connectivity import _bond_edge_key, _bond_point_key
 
@@ -450,8 +451,12 @@ def _haptic_bonds(segments, covalent_radii, bond_orders):
     ring of non-metal atoms every one of which bonds the same haptic metal;
     chemistry reports those rings with an ``AromaticRing.haptic_metal``.  Each
     such ring is drawn (optionally) as a dotted bond from the metal atom to
-    the ring's centre of gravity.  Returns ``(metal, centroid,
-    metal_element, ring_element)`` cartesian tuples in Angstrom.
+    the ring's centre of gravity.  Returns ``(metal, centroid, metal_element,
+    ring_element, hidden)`` tuples in Angstrom: the metal and centroid
+    coordinates, the two elements, and the set of display-space
+    metal->ring-atom pair keys (``frozenset`` of two point keys) that the
+    dotted bond replaces -- those sigma bonds are suppressed while the haptic
+    bond is shown.
 
     The metal is chosen deterministically among the atoms of the ring's common
     element: the one bonded to the most ring atoms, ties broken by the
@@ -487,7 +492,23 @@ def _haptic_bonds(segments, covalent_radii, bond_orders):
             set(ring_symbols),
             key=lambda element: (-ring_symbols.count(element), element != "C", element),
         )
-        result.append((points[metal_key], centroid, metal_element, ring_element))
+        # Every metal->ring-atom edge of this ring is replaced by the dotted
+        # bond.  The pairs are keyed from the segment endpoints themselves --
+        # the same values the bond builder compares -- so the suppression mask
+        # matches exactly the segments it hides (a rounded raw-space node key
+        # alone could map to a slightly different display-space key).
+        hidden = frozenset(
+            frozenset(
+                (
+                    _bond_point_key(_display_point(first)),
+                    _bond_point_key(_display_point(second)),
+                )
+            )
+            for first, second, _element_a, _element_b in segments
+            if (_bond_point_key(first) == metal_key and _bond_point_key(second) in node_keys)
+            or (_bond_point_key(second) == metal_key and _bond_point_key(first) in node_keys)
+        )
+        result.append((points[metal_key], centroid, metal_element, ring_element, hidden))
     return result
 
 

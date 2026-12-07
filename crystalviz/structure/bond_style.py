@@ -4,7 +4,7 @@ from ..blender.collections import _active_root
 from ..blender.modifiers import _set_modifier_input
 from ..debounce import _debounce
 from ..materials import _make_material
-from .bonds import _rebuild_bonds
+from .bonds import _rebuild_bonds, _update_haptic_bond_style
 
 
 def _update_bond_style(scene, context):
@@ -62,6 +62,10 @@ def _update_bond_radius_scale(scene, context):
             if modifier.type == "NODES" and modifier.node_group is not None:
                 _set_modifier_input(modifier, modifier.node_group, "Radius", radius)
                 obj.update_tag(refresh={"OBJECT", "DATA"})
+    # The haptic dots reuse the order-1 bond radius (see
+    # ``_haptic_displayed_radius``), so the general scale resizes them too.
+    if any(obj.get("cgn_role") == "bonds" and obj.get("cgn_haptic_bond") for obj in root.objects):
+        _update_haptic_bond_style(scene, context)
     if context.view_layer is not None:
         context.view_layer.update()
 
@@ -115,5 +119,9 @@ def _update_bond_color(scene, context):
             if modifier.type == "NODES" and modifier.node_group is not None:
                 _set_modifier_input(modifier, modifier.node_group, "Material", material)
                 obj.update_tag(refresh={"OBJECT", "DATA"})
+    # The haptic dots share the scene bond colour in single-colour style
+    # (see ``_haptic_bond_material``), so a colour edit recolours them too.
+    if any(obj.get("cgn_role") == "bonds" and obj.get("cgn_haptic_bond") for obj in root.objects):
+        _update_haptic_bond_style(scene, context)
     if context.view_layer is not None:
         context.view_layer.update()

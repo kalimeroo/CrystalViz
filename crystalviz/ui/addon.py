@@ -19,7 +19,6 @@ from ..constants import (
     _BOND_RADIUS_SCALE_DEFAULT,
     _CHEMDRAW_BOND_SPACING_DEFAULT,
     _ELEMENT_COLORS,
-    _HAPTIC_BOND_COLOR_DEFAULT,
     _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
     _MODEL_ITEMS,
     _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
@@ -310,16 +309,6 @@ def register():
         default=False,
         update=_update_haptic_bonds,
     )
-    bpy.types.Scene.cgn_haptic_bond_color = FloatVectorProperty(
-        name="Haptic Color",
-        description="Color for the dotted haptic (metal to ring centre) bonds",
-        subtype="COLOR",
-        size=4,
-        min=0.0,
-        max=1.0,
-        default=_HAPTIC_BOND_COLOR_DEFAULT,
-        update=_update_haptic_bond_style,
-    )
     bpy.types.Scene.cgn_haptic_bond_radius = FloatProperty(
         name="Haptic Radius",
         description="Scale the radius of the dotted haptic bonds",
@@ -469,7 +458,6 @@ def unregister():
     del bpy.types.Scene.cgn_aromatic_torus_width
     del bpy.types.Scene.cgn_aromatic_torus_size
     del bpy.types.Scene.cgn_haptic_bonds
-    del bpy.types.Scene.cgn_haptic_bond_color
     del bpy.types.Scene.cgn_haptic_bond_radius
     del bpy.types.Scene.cgn_chemdraw
     del bpy.types.Scene.cgn_delocalised_bonds

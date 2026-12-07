@@ -22,7 +22,6 @@ from ..constants import (
     _DISPLAY_SCALE,
     _ELEMENT_COLORS,
     _ELLIPSOID_BOND_VDW_FACTOR,
-    _HAPTIC_BOND_COLOR_DEFAULT,
     _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
     _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
     _NODE_GROUP_BONDS,
@@ -530,6 +529,18 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
         if chemdraw
         else {}
     )
+    # Haptic bonds (metal -> ring centroid) are computed once, before the
+    # emission loop: their hidden rings' metal->ring-atom sigma bonds are
+    # suppressed below exactly like the polyhedron spokes, so the dotted bond
+    # is the only drawn representation of the pi coordination.  The detection
+    # still runs on the *complete* graph (orders and aromatic rings are
+    # inferred with the M-C bonds in place).
+    haptic_hidden_pairs = set()
+    haptic_bonds = []
+    if chemdraw and getattr(scene, "cgn_haptic_bonds", False):
+        haptic_bonds = _haptic_bonds(all_segments, covalent_radii, bond_orders)
+        for _metal, _centroid, _metal_element, _ring_element, hidden in haptic_bonds:
+            haptic_hidden_pairs |= hidden
     two_color = getattr(scene, "cgn_bond_style", "SINGLE_COLOR") == "TWO_COLOR"
     for key, segments in sorted(by_pair.items()):
         if centre_keys:
@@ -538,6 +549,20 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                 for segment in segments
                 if _bond_point_key(_display_point(segment[0])) not in centre_keys
                 and _bond_point_key(_display_point(segment[1])) not in centre_keys
+            ]
+            if not segments:
+                continue
+        if haptic_hidden_pairs:
+            segments = [
+                segment
+                for segment in segments
+                if frozenset(
+                    (
+                        _bond_point_key(_display_point(segment[0])),
+                        _bond_point_key(_display_point(segment[1])),
+                    )
+                )
+                not in haptic_hidden_pairs
             ]
             if not segments:
                 continue
@@ -763,20 +788,19 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                 ),
             )
             _add_geometry_nodes_modifier(obj, node_group, torus_bond_radius, material)
-    haptic_bonds = []
-    if chemdraw and getattr(scene, "cgn_haptic_bonds", False):
-        haptic_bonds = _haptic_bonds(all_segments, covalent_radii, bond_orders)
     if haptic_bonds:
         # A pi-coordinated ring (eta5-Cp, eta6-arene, eta8-COT) is drawn as a
-        # dotted bond from the haptic metal to the ring's centre of gravity.
-        # Group every such bond into a single object so the scene does not
-        # spawn one CGN_Bonds_Haptic_<n> per ring; all dots share one bevel
-        # radius (the metal-ring-element bond radius scale) and one material.
+        # dotted bond from the haptic metal to the ring's centre of gravity,
+        # and the ring's metal->ring-atom sigma bonds are suppressed (the mask
+        # above).  Group every such bond into a single object so the scene
+        # does not spawn one CGN_Bonds_Haptic_<n> per ring; all dots share one
+        # bevel radius (the metal-ring-element bond radius scale) and one
+        # material that matches the normal bond style.
         entries = []
         vertices = []
         edges = []
         base_radii = []
-        for metal, centroid, metal_element, ring_element in haptic_bonds:
+        for metal, centroid, metal_element, ring_element, _hidden in haptic_bonds:
             entries.append([list(metal), list(centroid), metal_element, ring_element])
             vdw_a = vdw_by_element.get(metal_element, _DEFAULT_VDW_RADIUS)
             vdw_b = vdw_by_element.get(ring_element, _DEFAULT_VDW_RADIUS)
@@ -789,11 +813,7 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                 edges.append((start, start + 1))
         # One shared bevel radius: use the largest so no dot is under-drawn.
         haptic_base_bond_radius = max(base_radii)
-        haptic_bond_radius = haptic_base_bond_radius * getattr(
-            scene,
-            "cgn_haptic_bond_radius",
-            _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
-        )
+        haptic_bond_radius = _haptic_displayed_radius(haptic_base_bond_radius, scene)
         existing_haptic = next(
             (
                 obj
@@ -827,6 +847,7 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                 known_keys.add(key)
                 known.append(entry)
             existing_haptic["cgn_haptic_bonds"] = json.dumps(known)
+            existing_haptic["cgn_haptic_hidden"] = _haptic_hidden_json(haptic_hidden_pairs)
             existing_haptic["cgn_haptic_base_bond_radius"] = max(
                 float(existing_haptic.get("cgn_haptic_base_bond_radius", 0.0)),
                 haptic_base_bond_radius,
@@ -844,15 +865,16 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
             obj["cgn_role"] = "bonds"
             obj["cgn_haptic_bond"] = True
             # Store the raw metal->centroid pairs so the style updater can
-            # rebuild every dot in the single mesh from a color/radius change.
+            # rebuild every dot in the single mesh from a radius change, and
+            # the display-space hidden metal->ring-atom pairs so the hover
+            # overlay applies the same suppression reading the object (like
+            # the polyhedron centre keys).
             obj["cgn_haptic_bonds"] = json.dumps(entries)
+            obj["cgn_haptic_hidden"] = _haptic_hidden_json(haptic_hidden_pairs)
             obj["cgn_haptic_base_bond_radius"] = haptic_base_bond_radius
             obj["cgn_base_radius"] = haptic_bond_radius
             _link_structure_object(root, obj)
-            material = _make_material(
-                "CGN_Haptic_Bond_Mat",
-                getattr(scene, "cgn_haptic_bond_color", _HAPTIC_BOND_COLOR_DEFAULT),
-            )
+            material = _haptic_bond_material(scene, entries)
             _add_geometry_nodes_modifier(obj, node_group, haptic_bond_radius, material)
     root["cgn_bond_settings_signature"] = settings_signature
     if _BOND_SPATIAL_CACHE is not None and _BOND_SPATIAL_CACHE.get("root_id") == root_id:
@@ -940,6 +962,92 @@ def _update_aromatic_torus_style(scene, context):
         context.view_layer.update()
 
 
+def _haptic_displayed_radius(base_radius, scene):
+    """Displayed bevel radius of a haptic bond for *scene*, in Blender units.
+
+    The base radius is the metal-ring-element bond radius the dotted bond
+    replaces.  The general bond-radius scale applies exactly as it does to an
+    order-1 bond (ignored only by the wire-sticks model) and the Haptic Radius
+    slider is the extra user-controlled factor on top, so at its default of
+    1.0 the dots are exactly as thick as the M-C bonds they replace.
+    """
+    radius_scale = getattr(scene, "cgn_bond_radius_scale", _BOND_RADIUS_SCALE_DEFAULT)
+    if _current_model(scene) == "WIRE_STICKS":
+        radius_scale = 1.0
+    haptic_scale = getattr(
+        scene,
+        "cgn_haptic_bond_radius",
+        _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
+    )
+    return float(base_radius) * radius_scale * haptic_scale
+
+
+def _haptic_bond_material(scene, entries):
+    """The material of the dotted haptic bonds, matching the normal bonds.
+
+    Single-colour style paints them with the scene bond colour like every
+    order-1 bond (refreshed by ``_update_bond_color``); two-colour style
+    reuses the haptic metal's own ``CGN_Mat_<element>`` material so a palette
+    edit recolours the dots exactly like the M-C bonds they replace (which
+    are suppressed while the haptic bond is shown).  With rings around
+    several metals the most frequent one wins, ties by element symbol.
+    """
+    if getattr(scene, "cgn_bond_style", "SINGLE_COLOR") == "TWO_COLOR":
+        counts = {}
+        for entry in entries:
+            element = str(entry[2]).upper()
+            counts[element] = counts.get(element, 0) + 1
+        element = min(counts, key=lambda value: (-counts[value], value)) if counts else "FE"
+        style = _atom_style(scene, element)
+        return _make_material(f"CGN_Mat_{element}", style.color, style.roughness)
+    return _make_material(
+        "CGN_Haptic_Bond_Mat",
+        getattr(scene, "cgn_bond_color", _BOND_COLOR_DEFAULT),
+    )
+
+
+def _haptic_hidden_json(pairs):
+    """JSON encoding of the display-space hidden metal->ring-atom pair keys.
+
+    Each pair is a ``frozenset`` of two point keys; the two keys of a pair
+    and the pairs themselves are sorted so the encoding is deterministic and
+    orientation never matters.
+    """
+    return json.dumps(
+        [
+            [list(key) for key in sorted(pair)]
+            for pair in sorted(pairs, key=lambda pair: sorted(pair))
+        ]
+    )
+
+
+def _haptic_hidden_keys(root):
+    """Display-space metal->ring-atom pairs hidden while haptic bonds show.
+
+    The dotted metal->centroid bond replaces the individual metal->ring-atom
+    bonds of a pi-coordinated ring; those sigma bonds are kept out of the
+    build (``_bond_objects``) and out of the hover overlay (labels), which
+    reads this mask back from the haptic object exactly like the polyhedron
+    centre keys.
+    """
+    keys = set()
+    if root is None:
+        return keys
+    for obj in root.objects:
+        if obj.get("cgn_role") != "bonds" or not obj.get("cgn_haptic_bond"):
+            continue
+        try:
+            pairs = json.loads(obj.get("cgn_haptic_hidden", "[]"))
+        except (TypeError, ValueError):
+            continue
+        for pair in pairs:
+            try:
+                keys.add(frozenset((tuple(pair[0]), tuple(pair[1]))))
+            except (TypeError, ValueError, IndexError):
+                continue
+    return keys
+
+
 def _update_haptic_bond_style(scene, context):
     """Re-apply colour and radius to the single haptic-bond object.
 
@@ -952,15 +1060,6 @@ def _update_haptic_bond_style(scene, context):
     root = _active_root(scene)
     if root is None:
         return
-    material = _make_material(
-        "CGN_Haptic_Bond_Mat",
-        getattr(scene, "cgn_haptic_bond_color", _HAPTIC_BOND_COLOR_DEFAULT),
-    )
-    radius_scale = getattr(
-        scene,
-        "cgn_haptic_bond_radius",
-        _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
-    )
     for obj in root.objects:
         if not obj.get("cgn_haptic_bond"):
             continue
@@ -996,9 +1095,12 @@ def _update_haptic_bond_style(scene, context):
                 for first, second in edges:
                     mesh.edges.new((first, second))
         mesh.update()
-        base_radius = float(obj.get("cgn_haptic_base_bond_radius", 0.0))
-        radius = base_radius * radius_scale
+        radius = _haptic_displayed_radius(
+            float(obj.get("cgn_haptic_base_bond_radius", 0.0)),
+            scene,
+        )
         obj["cgn_base_radius"] = radius
+        material = _haptic_bond_material(scene, entries)
         for modifier in obj.modifiers:
             if modifier.type == "NODES" and modifier.node_group is not None:
                 _set_modifier_input(modifier, modifier.node_group, "Radius", radius)

@@ -519,6 +519,25 @@ def _hover_segments(root, atoms):
                 if _bond_point_key(_display_point(segment[0])) not in centre_keys
                 and _bond_point_key(_display_point(segment[1])) not in centre_keys
             ]
+    scene = bpy.context.scene
+    if getattr(scene, "cgn_chemdraw", False) and getattr(scene, "cgn_haptic_bonds", False):
+        # A haptic dotted bond replaces the ring's metal->ring-atom sigma
+        # bonds, which the build suppresses: the cache records the unfiltered
+        # graph, so the hover overlay applies the same mask read back from the
+        # haptic object (like the polyhedron spokes above).
+        hidden = _bonds._haptic_hidden_keys(root)
+        if hidden:
+            segments = [
+                segment
+                for segment in segments
+                if frozenset(
+                    (
+                        _bond_point_key(_display_point(segment[0])),
+                        _bond_point_key(_display_point(segment[1])),
+                    )
+                )
+                not in hidden
+            ]
     return segments
 
 

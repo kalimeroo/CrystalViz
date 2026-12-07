@@ -10,14 +10,15 @@ centre->ligand spokes of a coordination polyhedron.
 
 This suite covers the pure helper (``_haptic_bonds`` picks the metal and the
 centroid and the suppressed M-C pairs; ``_haptic_dot_segments`` tiles the line
-into short dots) and the end-to-end path on ``Ferrocene.cif``: the toggle
+into long dots) and the end-to-end path on ``Ferrocene.cif``: the toggle
 gates the object, the ring's metal->ring-atom sigma bonds disappear while the
 haptic bond is shown, the radius updater rescales it without a rebuild, the
 dots borrow the normal bond colouring (single-colour style -> the bond colour,
-two-colour style -> the metal's element material), and the dots never leak
-into the spatial cache (so a later grow reclassifies without mistaking a dot
-for a metal-metal bond) while the suppressed M-C bonds stay in it (the hover
-overlay filters them against the stored mask).
+two-colour style -> the metal's element material) unless a custom Haptic
+Color overrides them in both styles, and the dots never leak into the spatial
+cache (so a later grow reclassifies without mistaking a dot for a metal-metal
+bond) while the suppressed M-C bonds stay in it (the hover overlay filters
+them against the stored mask).
 
 Run:
   blender --background --factory-startup --python test_chemdraw_haptic.py
@@ -179,35 +180,36 @@ haptic = haptic_of(elements, points, bonds)
 check("a sigma-bonded metal is not haptic", not haptic, str(len(haptic)))
 
 # ----------------------------------------------------------- _haptic_dot_segments
-# A 1 A line tiles into 3 full dots of _HAPTIC_DASH_LENGTH with a
+# A 1 A line tiles into 2 dots of _HAPTIC_DASH_LENGTH with a
 # _HAPTIC_DASH_GAP between them and no trailing dot beyond the end.
 dots = crystalviz._haptic_dot_segments((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), "FE")
-check("1 A line -> 3 dots", len(dots) == 3, str(len(dots)))
-if len(dots) == 3:
+check("1 A line -> 2 dots", len(dots) == 2, str(len(dots)))
+if len(dots) == 2:
     check("first dot starts at the metal", near(dots[0][0], (0.0, 0.0, 0.0)))
     check(
         "dots are the dash length",
         all(
             near(dots[i][1], (dots[i][0][0] + crystalviz._HAPTIC_DASH_LENGTH, 0.0, 0.0))
-            for i in range(3)
+            for i in range(2)
         ),
     )
     check(
         "dots are separated by the gap",
-        all(
-            abs(dots[i + 1][0][0] - dots[i][1][0] - crystalviz._HAPTIC_DASH_GAP) < 1e-9
-            for i in range(2)
-        ),
+        abs(dots[1][0][0] - dots[0][1][0] - crystalviz._HAPTIC_DASH_GAP) < 1e-9,
     )
     check(
         "dots are tagged with the metal element",
         all(dot[2] == "FE" and dot[3] == "FE" and dot[4] == 1 for dot in dots),
     )
-# A longer line ends with a truncated closing dot, never one past the end.
+# A longer line tiles the whole run and ends with a truncated closing dot,
+# never one past the end.
 dots = crystalviz._haptic_dot_segments((0.0, 0.0, 0.0), (2.0, 0.0, 0.0), "FE")
-check("2 A line -> 6 dots", len(dots) == 6, str(len(dots)))
-if len(dots) == 6:
-    check("last dot is truncated at the end", near(dots[-1][1], (2.0, 0.0, 0.0)))
+check("2 A line -> 4 dots", len(dots) == 4, str(len(dots)))
+check("full dots fill under the end", dots[-1][1][0] < 2.0, str(dots[-1][1]))
+dots = crystalviz._haptic_dot_segments((0.0, 0.0, 0.0), (1.6, 0.0, 0.0), "FE")
+check("1.6 A line -> 4 dots", len(dots) == 4, str(len(dots)))
+if len(dots) == 4:
+    check("last dot is truncated at the end", near(dots[-1][1], (1.6, 0.0, 0.0)))
 
 # -------------------------------------------------------------- Ferrocene.cif
 scene = bpy.context.scene
@@ -300,6 +302,41 @@ if objects:
         material.name,
     )
     scene.cgn_bond_style = "SINGLE_COLOR"
+
+    # A user Haptic Color overrides the bond style in both modes; back at the
+    # default the dots match the scene bond colour again.
+    scene.cgn_haptic_bond_color = (1.0, 0.2, 0.2, 1.0)
+    crystalviz._update_haptic_bond_style(scene, bpy.context)
+    material = crystalviz._haptic_bond_material(scene, pairs)
+    check(
+        "custom haptic colour paints the dots in single-colour style",
+        material.name == "CGN_Haptic_Bond_Mat"
+        and all(
+            abs(float(a) - float(b)) < 1e-6
+            for a, b in zip(material.diffuse_color, (1.0, 0.2, 0.2, 1.0), strict=False)
+        ),
+        f"{material.name} {tuple(material.diffuse_color)}",
+    )
+    scene.cgn_bond_style = "TWO_COLOR"
+    material = crystalviz._haptic_bond_material(scene, pairs)
+    check(
+        "custom haptic colour overrides the element material too",
+        material.name == "CGN_Haptic_Bond_Mat" and abs(material.diffuse_color[0] - 1.0) < 1e-6,
+        f"{material.name} {tuple(material.diffuse_color)}",
+    )
+    scene.cgn_bond_style = "SINGLE_COLOR"
+    scene.cgn_haptic_bond_color = (0.16, 0.16, 0.18, 1.0)
+    crystalviz._update_haptic_bond_style(scene, bpy.context)
+    material = crystalviz._haptic_bond_material(scene, pairs)
+    check(
+        "default haptic colour matches the scene bond colour again",
+        material.name == "CGN_Haptic_Bond_Mat"
+        and all(
+            abs(float(a) - float(b)) < 1e-6
+            for a, b in zip(material.diffuse_color, (0.16, 0.16, 0.18, 1.0), strict=False)
+        ),
+        f"{material.name} {tuple(material.diffuse_color)}",
+    )
 
 # The dot segments must never enter the spatial cache: they are display-only,
 # so a later grow reclassifies the union graph with no Fe-Fe dot edges in it.

@@ -22,6 +22,7 @@ from ..constants import (
     _DISPLAY_SCALE,
     _ELEMENT_COLORS,
     _ELLIPSOID_BOND_VDW_FACTOR,
+    _HAPTIC_BOND_COLOR_DEFAULT,
     _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
     _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
     _NODE_GROUP_BONDS,
@@ -985,13 +986,26 @@ def _haptic_displayed_radius(base_radius, scene):
 def _haptic_bond_material(scene, entries):
     """The material of the dotted haptic bonds, matching the normal bonds.
 
-    Single-colour style paints them with the scene bond colour like every
-    order-1 bond (refreshed by ``_update_bond_color``); two-colour style
-    reuses the haptic metal's own ``CGN_Mat_<element>`` material so a palette
-    edit recolours the dots exactly like the M-C bonds they replace (which
-    are suppressed while the haptic bond is shown).  With rings around
-    several metals the most frequent one wins, ties by element symbol.
+    A user Haptic Color different from the default overrides the bond style
+    and paints the dots with that colour in both styles.  At the default the
+    dots match the normal bonds: single-colour style paints them with the
+    scene bond colour like every order-1 bond (refreshed by
+    ``_update_bond_color``); two-colour style reuses the haptic metal's own
+    ``CGN_Mat_<element>`` material so a palette edit recolours the dots
+    exactly like the M-C bonds they replace (which are suppressed while the
+    haptic bond is shown).  With rings around several metals the most
+    frequent one wins, ties by element symbol.
     """
+    haptic_color = getattr(scene, "cgn_haptic_bond_color", _HAPTIC_BOND_COLOR_DEFAULT)
+    try:
+        customized = any(
+            abs(float(a) - float(b)) > 1e-6
+            for a, b in zip(haptic_color, _HAPTIC_BOND_COLOR_DEFAULT, strict=False)
+        )
+    except (TypeError, ValueError):
+        customized = False
+    if customized:
+        return _make_material("CGN_Haptic_Bond_Mat", tuple(haptic_color))
     if getattr(scene, "cgn_bond_style", "SINGLE_COLOR") == "TWO_COLOR":
         counts = {}
         for entry in entries:

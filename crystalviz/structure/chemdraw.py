@@ -416,9 +416,9 @@ def _haptic_dot_segments(first, second, element):
     """Split a metal->ring-centroid line into a dotted run of short tubes.
 
     Each dot is an ordinary order-1 segment, so the bond pipeline renders it
-    as its own little tube.  The dash is much shorter than the gap
+    as its own little tube.  The dash is nearly as long as the gap
     (``_HAPTIC_DASH_LENGTH`` / ``_HAPTIC_DASH_GAP``), so the line reads as a
-    dotted bond rather than the dense hatch of a delocalised stroke.
+    clear dotted bond rather than the dense hatch of a delocalised stroke.
     """
     start = tuple(float(value) for value in first)
     end = tuple(float(value) for value in second)

@@ -369,6 +369,11 @@ class CGN_PT_bond_style(Panel):
             if scene.cgn_haptic_bonds:
                 layout.prop(
                     scene,
+                    "cgn_haptic_bond_color",
+                    text="Haptic Color",
+                )
+                layout.prop(
+                    scene,
                     "cgn_haptic_bond_radius",
                     text="Haptic Radius",
                     slider=True,

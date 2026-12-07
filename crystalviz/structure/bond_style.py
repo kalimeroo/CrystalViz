@@ -11,6 +11,16 @@ def _update_bond_style(scene, context):
     _debounce("bond_style", lambda: _rebuild_bonds(scene))
 
 
+def _update_haptic_bonds(scene, context):
+    """Show/hide the dotted metal->ring-centroid haptic bonds.
+
+    Haptic bonds are computed from the metal-bonding rings of the full drawn
+    graph, so toggling them rebuilds the bond objects (debounced like the
+    other ChemDraw toggles).
+    """
+    _debounce("haptic_bonds", lambda: _rebuild_bonds(scene))
+
+
 def _update_hide_polyhedron_bonds(scene, context):
     """Hide/show the centre→ligand bonds by rebuilding the bond objects.
 
@@ -32,6 +42,7 @@ def _update_bond_radius_scale(scene, context):
         for obj in root.objects
         if obj.get("cgn_role") == "bonds"
         and not obj.get("cgn_aromatic_torus")
+        and not obj.get("cgn_haptic_bond")
         and int(obj.get("cgn_bond_order", 1)) == 1
     ]
     if any("cgn_base_radius" not in obj for obj in bonds):
@@ -42,6 +53,7 @@ def _update_bond_radius_scale(scene, context):
             for obj in root.objects
             if obj.get("cgn_role") == "bonds"
             and not obj.get("cgn_aromatic_torus")
+            and not obj.get("cgn_haptic_bond")
             and int(obj.get("cgn_bond_order", 1)) == 1
         ]
     for obj in bonds:
@@ -92,6 +104,7 @@ def _update_bond_color(scene, context):
             obj.get("cgn_role") != "bonds"
             or obj.get("cgn_bond_element")
             or obj.get("cgn_aromatic_torus")
+            or obj.get("cgn_haptic_bond")
         ):
             continue
         pair_name = str(obj.get("cgn_pair", "")).replace("|", "_")

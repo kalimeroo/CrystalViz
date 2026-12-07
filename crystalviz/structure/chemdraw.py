@@ -11,6 +11,8 @@ from ..constants import (
     _CHEMDRAW_BOND_SPACING_DEFAULT,
     _CHEMDRAW_DASH_GAP,
     _CHEMDRAW_DASH_LENGTH,
+    _HAPTIC_DASH_GAP,
+    _HAPTIC_DASH_LENGTH,
 )
 from .connectivity import _bond_edge_key, _bond_point_key
 
@@ -407,6 +409,86 @@ def _dashed_stroke(first, second, perpendicular, offset, element_a, element_b, b
         )
         position = stop + _CHEMDRAW_DASH_GAP
     return dashes
+
+
+def _haptic_dot_segments(first, second, element):
+    """Split a metal->ring-centroid line into a dotted run of short tubes.
+
+    Each dot is an ordinary order-1 segment, so the bond pipeline renders it
+    as its own little tube.  The dash is much shorter than the gap
+    (``_HAPTIC_DASH_LENGTH`` / ``_HAPTIC_DASH_GAP``), so the line reads as a
+    dotted bond rather than the dense hatch of a delocalised stroke.
+    """
+    start = tuple(float(value) for value in first)
+    end = tuple(float(value) for value in second)
+    delta = tuple(end[axis] - start[axis] for axis in range(3))
+    length = math.sqrt(sum(value * value for value in delta))
+    if length <= 1e-8:
+        return [(start, end, element, element, 1)]
+    direction = tuple(value / length for value in delta)
+    dots = []
+    position = 0.0
+    while position < length:
+        stop = min(position + _HAPTIC_DASH_LENGTH, length)
+        dots.append(
+            (
+                tuple(start[axis] + direction[axis] * position for axis in range(3)),
+                tuple(start[axis] + direction[axis] * stop for axis in range(3)),
+                element,
+                element,
+                1,
+            )
+        )
+        position = stop + _HAPTIC_DASH_GAP
+    return dots
+
+
+def _haptic_bonds(segments, covalent_radii, bond_orders):
+    """Metal->ring-centroid haptic bonds of the pi-coordinated rings.
+
+    A metallocene cyclopentadienyl, an arene, a tropylium or a COT ligand is a
+    ring of non-metal atoms every one of which bonds the same haptic metal;
+    chemistry reports those rings with an ``AromaticRing.haptic_metal``.  Each
+    such ring is drawn (optionally) as a dotted bond from the metal atom to
+    the ring's centre of gravity.  Returns ``(metal, centroid,
+    metal_element, ring_element)`` cartesian tuples in Angstrom.
+
+    The metal is chosen deterministically among the atoms of the ring's common
+    element: the one bonded to the most ring atoms, ties broken by the
+    smallest point key.
+    """
+    elements, edges, lengths, points = _chemdraw_graph(segments, covalent_radii)
+    result = []
+    for ring in _chemistry().aromatic_rings(
+        elements, edges, bond_orders, detail=True, lengths=lengths
+    ):
+        metal_element = ring.haptic_metal
+        if not metal_element:
+            continue
+        node_keys = set(ring.nodes)
+        metal_contacts = {}
+        for first, second, element_a, element_b in segments:
+            first_key = _bond_point_key(first)
+            second_key = _bond_point_key(second)
+            if str(element_a).upper() == metal_element and second_key in node_keys:
+                metal_contacts[first_key] = metal_contacts.get(first_key, 0) + 1
+            if str(element_b).upper() == metal_element and first_key in node_keys:
+                metal_contacts[second_key] = metal_contacts.get(second_key, 0) + 1
+        if not metal_contacts:
+            continue
+        metal_key = min(
+            metal_contacts,
+            key=lambda key: (-metal_contacts[key], key),
+        )
+        coordinates = np.asarray([points[node] for node in sorted(node_keys)], dtype=float)
+        centroid = tuple(float(value) for value in coordinates.mean(axis=0))
+        ring_symbols = [elements[node] for node in sorted(node_keys)]
+        ring_element = min(
+            set(ring_symbols),
+            key=lambda element: (-ring_symbols.count(element), element != "C", element),
+        )
+        result.append((points[metal_key], centroid, metal_element, ring_element))
+    return result
 
 
 def _chemdraw_segments(

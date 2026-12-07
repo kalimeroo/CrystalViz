@@ -19,6 +19,8 @@ from ..constants import (
     _BOND_RADIUS_SCALE_DEFAULT,
     _CHEMDRAW_BOND_SPACING_DEFAULT,
     _ELEMENT_COLORS,
+    _HAPTIC_BOND_COLOR_DEFAULT,
+    _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
     _MODEL_ITEMS,
     _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
     _ORTEP_ELLIPSE_COLOR,
@@ -49,10 +51,11 @@ from ..structure.bond_style import (
     _update_bond_color,
     _update_bond_radius_scale,
     _update_bond_style,
+    _update_haptic_bonds,
     _update_hide_polyhedron_bonds,
     _update_multiple_bond_radius_scale,
 )
-from ..structure.bonds import _update_aromatic_torus_style
+from ..structure.bonds import _update_aromatic_torus_style, _update_haptic_bond_style
 from ..structure.state import _invalidate_structure_cache
 from .ops import (
     CGN_OT_add_structure_root,
@@ -298,6 +301,34 @@ def register():
         default=_ELEMENT_COLORS["C"],
         update=_update_aromatic_torus_style,
     )
+    bpy.types.Scene.cgn_haptic_bonds = BoolProperty(
+        name="Haptic Bonds",
+        description=(
+            "Draw a dotted bond from every haptically coordinated metal "
+            "(eta5-Cp, eta6-arene, eta8-COT) to its ring's centre of gravity"
+        ),
+        default=False,
+        update=_update_haptic_bonds,
+    )
+    bpy.types.Scene.cgn_haptic_bond_color = FloatVectorProperty(
+        name="Haptic Color",
+        description="Color for the dotted haptic (metal to ring centre) bonds",
+        subtype="COLOR",
+        size=4,
+        min=0.0,
+        max=1.0,
+        default=_HAPTIC_BOND_COLOR_DEFAULT,
+        update=_update_haptic_bond_style,
+    )
+    bpy.types.Scene.cgn_haptic_bond_radius = FloatProperty(
+        name="Haptic Radius",
+        description="Scale the radius of the dotted haptic bonds",
+        default=_HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
+        min=0.1,
+        max=2.0,
+        precision=2,
+        update=_update_haptic_bond_style,
+    )
     bpy.types.Scene.cgn_bond_color = FloatVectorProperty(
         name="Bond Color",
         description="Color for bonds when using the single-color style",
@@ -437,6 +468,9 @@ def unregister():
     del bpy.types.Scene.cgn_aromatic_torus_color
     del bpy.types.Scene.cgn_aromatic_torus_width
     del bpy.types.Scene.cgn_aromatic_torus_size
+    del bpy.types.Scene.cgn_haptic_bonds
+    del bpy.types.Scene.cgn_haptic_bond_color
+    del bpy.types.Scene.cgn_haptic_bond_radius
     del bpy.types.Scene.cgn_chemdraw
     del bpy.types.Scene.cgn_delocalised_bonds
     del bpy.types.Scene.cgn_bond_style

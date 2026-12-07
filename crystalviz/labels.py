@@ -457,7 +457,11 @@ def _segments_from_meshes(root, atoms):
     full = []
     halves = []
     for obj in root.objects:
-        if obj.get("cgn_role") != "bonds" or obj.get("cgn_aromatic_torus"):
+        if (
+            obj.get("cgn_role") != "bonds"
+            or obj.get("cgn_aromatic_torus")
+            or obj.get("cgn_haptic_bond")
+        ):
             continue
         if obj.hide_viewport or not obj.visible_get():
             continue

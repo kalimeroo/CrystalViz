@@ -365,6 +365,19 @@ class CGN_PT_bond_style(Panel):
             layout.prop(scene, "cgn_aromatic_torus_size", slider=True)
             layout.prop(scene, "cgn_aromatic_torus_width", slider=True)
             layout.prop(scene, "cgn_aromatic_torus_color", text="Torus Color")
+            layout.prop(scene, "cgn_haptic_bonds", text="Haptic Bonds")
+            if scene.cgn_haptic_bonds:
+                layout.prop(
+                    scene,
+                    "cgn_haptic_bond_color",
+                    text="Haptic Color",
+                )
+                layout.prop(
+                    scene,
+                    "cgn_haptic_bond_radius",
+                    text="Haptic Radius",
+                    slider=True,
+                )
 
 
 class CGN_PT_polyhedra(Panel):

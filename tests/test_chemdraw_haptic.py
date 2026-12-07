@@ -1,0 +1,246 @@
+"""Haptic (metal -> ring centroid) dotted bonds.
+
+A pi-coordinated ring -- the eta5-cyclopentadienyl of a metallocene, an
+eta6-arene, an eta7-tropylium or an eta8-COT ligand -- is bonded to its metal
+through every ring atom at once.  ``chemistry.aromatic_rings`` reports such
+rings with a ``haptic_metal``; with the "Haptic Bonds" toggle on, each one is
+drawn as a dotted bond from the metal atom to the ring's centre of gravity
+(GR-1.7.2's coordination to the centroid), distinct from the solid
+centre->ligand spokes of a coordination polyhedron.
+
+This suite covers the pure helper (``_haptic_bonds`` picks the metal and the
+centroid; ``_haptic_dot_segments`` tiles the line into short dots) and the
+end-to-end path on ``Ferrocene.cif``: the toggle gates the object, the radius
+updater rescales it without a rebuild, and the dots never leak into the
+spatial cache (so a later grow reclassifies without mistaking a dot for a
+metal-metal bond).
+
+Run:
+  blender --background --factory-startup --python test_chemdraw_haptic.py
+"""
+
+import json
+import math
+import os
+import sys
+
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
+
+import crystalviz
+
+crystalviz.register()
+
+FAILURES = []
+
+# Covalent radii (Angstrom) of the hand-built fragments.
+RADII = {"H": 0.31, "C": 0.76, "N": 0.71, "O": 0.66, "FE": 1.32}
+
+
+def check(name, cond, detail=""):
+    print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
+    if not cond:
+        FAILURES.append(name)
+
+
+def bond_objects(root):
+    return [o for o in root.objects if o.get("cgn_role") == "bonds"]
+
+
+def haptic_objects(root):
+    return [o for o in bond_objects(root) if o.get("cgn_haptic_bond")]
+
+
+def ring_points(count, radius=1.2):
+    """Regular planar polygon in Angstrom, first atom on +x."""
+    return [
+        (
+            radius * math.cos(2.0 * math.pi * index / count),
+            radius * math.sin(2.0 * math.pi * index / count),
+            0.0,
+        )
+        for index in range(count)
+    ]
+
+
+def haptic_of(elements, points, bonds):
+    """Run the ChemDraw perception plus the haptic-bond extraction.
+
+    Segments are passed in Angstrom cart-space exactly like the bond builder
+    does (``_bond_objects`` sources them from ``atom["cart"]``), so the
+    returned metal and centroid coords are Angstrom too.
+    """
+    segments = []
+    for first, second in bonds:
+        segments.append(
+            (
+                points[first],
+                points[second],
+                elements[first],
+                elements[second],
+            )
+        )
+    radii = {
+        crystalviz._bond_point_key(point): RADII[elements[label]] for label, point in points.items()
+    }
+    orders = crystalviz._chemdraw_bond_orders(segments, radii)
+    return crystalviz._haptic_bonds(segments, radii, orders)
+
+
+def near(first, second, tolerance=1e-6):
+    return all(abs(a - b) <= tolerance for a, b in zip(first, second, strict=True))
+
+
+# ------------------------------------------------------------ Fe-Cp fragment
+# A synthetic metallocene half: five ring carbons (each with one hydrogen) all
+# bonded to one iron above the ring centre.  The haptic path must yield exactly
+# one metal->centroid bond, with the metal at the iron and the centroid at the
+# ring's centre of gravity.
+ring = ring_points(5)
+points = {}
+elements = {}
+for index in range(5):
+    points[f"C{index}"] = ring[index]
+    points[f"H{index}"] = (
+        ring[index][0] * 1.7 / 1.2,
+        ring[index][1] * 1.7 / 1.2,
+        0.0,
+    )
+    elements[f"C{index}"] = "C"
+    elements[f"H{index}"] = "H"
+points["FE0"] = (0.0, 0.0, 1.65)
+elements["FE0"] = "FE"
+bonds = [(f"C{index}", f"C{(index + 1) % 5}") for index in range(5)]
+bonds += [(f"C{index}", f"H{index}") for index in range(5)]
+bonds += [(f"C{index}", "FE0") for index in range(5)]
+haptic = haptic_of(elements, points, bonds)
+check("Fe-Cp yields one haptic bond", len(haptic) == 1, str(len(haptic)))
+if haptic:
+    metal, centroid, metal_element, ring_element = haptic[0]
+    check("haptic metal is the iron", metal_element == "FE", str(metal_element))
+    check("haptic metal sits on the Fe atom", near(metal, points["FE0"]), str(metal))
+    check("haptic ring is carbon", ring_element == "C", str(ring_element))
+    check("centroid is the ring centre", near(centroid, (0.0, 0.0, 0.0)), str(centroid))
+
+# ------------------------------------------------------ plain benzene control
+# No metal anywhere: a carbocycle must not produce any haptic bond.
+points = {f"C{index}": point for index, point in enumerate(ring_points(6, 1.4))}
+elements = {label: "C" for label in points}
+bonds = [(f"C{index}", f"C{(index + 1) % 6}") for index in range(6)]
+haptic = haptic_of(elements, points, bonds)
+check("benzene yields no haptic bond", not haptic, str(len(haptic)))
+
+# ------------------------------------------- metal bridging a plain ring bond
+# A metal bonded to a single ring atom (a plain sigma organometallic bond, not
+# a pi ligand) is not haptic: the rest of the ring atoms do not bond it.
+points = {f"C{index}": point for index, point in enumerate(ring_points(6, 1.4))}
+points["FE0"] = (
+    points["C0"][0] + 2.0,
+    points["C0"][1],
+    points["C0"][2],
+)
+elements = {label: "C" for label in points}
+elements["FE0"] = "FE"
+bonds = [(f"C{index}", f"C{(index + 1) % 6}") for index in range(6)]
+bonds.append(("C0", "FE0"))
+haptic = haptic_of(elements, points, bonds)
+check("a sigma-bonded metal is not haptic", not haptic, str(len(haptic)))
+
+# ----------------------------------------------------------- _haptic_dot_segments
+# A 1 A line tiles into 3 full dots of _HAPTIC_DASH_LENGTH with a
+# _HAPTIC_DASH_GAP between them and no trailing dot beyond the end.
+dots = crystalviz._haptic_dot_segments((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), "FE")
+check("1 A line -> 3 dots", len(dots) == 3, str(len(dots)))
+if len(dots) == 3:
+    check("first dot starts at the metal", near(dots[0][0], (0.0, 0.0, 0.0)))
+    check(
+        "dots are the dash length",
+        all(
+            near(dots[i][1], (dots[i][0][0] + crystalviz._HAPTIC_DASH_LENGTH, 0.0, 0.0))
+            for i in range(3)
+        ),
+    )
+    check(
+        "dots are separated by the gap",
+        all(
+            abs(dots[i + 1][0][0] - dots[i][1][0] - crystalviz._HAPTIC_DASH_GAP) < 1e-9
+            for i in range(2)
+        ),
+    )
+    check(
+        "dots are tagged with the metal element",
+        all(dot[2] == "FE" and dot[3] == "FE" and dot[4] == 1 for dot in dots),
+    )
+# A longer line ends with a truncated closing dot, never one past the end.
+dots = crystalviz._haptic_dot_segments((0.0, 0.0, 0.0), (2.0, 0.0, 0.0), "FE")
+check("2 A line -> 6 dots", len(dots) == 6, str(len(dots)))
+if len(dots) == 6:
+    check("last dot is truncated at the end", near(dots[-1][1], (2.0, 0.0, 0.0)))
+
+# -------------------------------------------------------------- Ferrocene.cif
+scene = bpy.context.scene
+scene.cgn_connectivity_pairs.clear()
+scene.cgn_chemdraw = True
+bpy.ops.cgn.import_cif(filepath=_env.cif("Ferrocene.cif"))
+root = bpy.data.collections.get(scene.cgn_active_structure)
+crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+crystalviz._rebuild_bonds(scene)
+
+check("haptic bonds off: no haptic object", not haptic_objects(root))
+
+scene.cgn_haptic_bonds = True
+crystalviz._rebuild_bonds(scene)
+objects = haptic_objects(root)
+check("haptic bonds on: one haptic object", len(objects) == 1, str(len(objects)))
+if objects:
+    obj = objects[0]
+    check(
+        "haptic object has an empty pair (never a scene bond)",
+        not obj.get("cgn_pair"),
+        str(obj.get("cgn_pair")),
+    )
+    check("haptic object draws dots", len(obj.data.edges) > 0, str(len(obj.data.edges)))
+    try:
+        pairs = json.loads(obj.get("cgn_haptic_bonds", "[]"))
+    except (TypeError, ValueError):
+        pairs = []
+    check("two Cp rings -> two stored bonds", len(pairs) == 2, str(len(pairs)))
+    check(
+        "both stored bonds are Fe to a carbon ring",
+        all(len(entry) == 4 and entry[2] == "FE" and entry[3] == "C" for entry in pairs),
+        str(pairs),
+    )
+    base = float(obj["cgn_haptic_base_bond_radius"])
+    # The radius updater rescales without a rebuild: the stored pairs plus the
+    # scale reproduce the modifier radius exactly.
+    scene.cgn_haptic_bond_radius = 1.5
+    check(
+        "radius updater rescales the haptic object",
+        abs(float(obj["cgn_base_radius"]) - base * 1.5) < 1e-6,
+        f"{obj['cgn_base_radius']} vs {base * 1.5}",
+    )
+    scene.cgn_haptic_bond_radius = 1.0
+    crystalviz._update_haptic_bond_style(scene, bpy.context)
+    check(
+        "radius updater round-trips at 1.0",
+        abs(float(obj["cgn_base_radius"]) - base) < 1e-6,
+        f"{obj['cgn_base_radius']} vs {base}",
+    )
+
+# The dot segments must never enter the spatial cache: they are display-only,
+# so a later grow reclassifies the union graph with no Fe-Fe dot edges in it.
+drawn = crystalviz._drawn_segments_for(root.get("cgn_instance_id", root.name))
+check(
+    "haptic dots never leak into the spatial cache",
+    all(str(segment[2]).upper() != "FE" or str(segment[3]).upper() != "FE" for segment in drawn),
+    str(len(drawn)),
+)
+
+scene.cgn_haptic_bonds = False
+crystalviz._rebuild_bonds(scene)
+check("haptic bonds off again: object removed", not haptic_objects(root))
+
+print("TOTAL FAILURES:", len(FAILURES))
+print("RESULT:", "ALL PASS" if not FAILURES else "FAIL")

@@ -22,6 +22,8 @@ from ..constants import (
     _DISPLAY_SCALE,
     _ELEMENT_COLORS,
     _ELLIPSOID_BOND_VDW_FACTOR,
+    _HAPTIC_BOND_COLOR_DEFAULT,
+    _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
     _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
     _NODE_GROUP_BONDS,
     _WIRE_RADIUS_DEFAULT,
@@ -36,6 +38,8 @@ from .chemdraw import (
     _chemdraw_segments,
     _classify_aromatic_rings,
     _color_half_segments,
+    _haptic_bonds,
+    _haptic_dot_segments,
     _multiple_bond_plane_directions,
 )
 from .connectivity import (
@@ -759,6 +763,97 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                 ),
             )
             _add_geometry_nodes_modifier(obj, node_group, torus_bond_radius, material)
+    haptic_bonds = []
+    if chemdraw and getattr(scene, "cgn_haptic_bonds", False):
+        haptic_bonds = _haptic_bonds(all_segments, covalent_radii, bond_orders)
+    if haptic_bonds:
+        # A pi-coordinated ring (eta5-Cp, eta6-arene, eta8-COT) is drawn as a
+        # dotted bond from the haptic metal to the ring's centre of gravity.
+        # Group every such bond into a single object so the scene does not
+        # spawn one CGN_Bonds_Haptic_<n> per ring; all dots share one bevel
+        # radius (the metal-ring-element bond radius scale) and one material.
+        entries = []
+        vertices = []
+        edges = []
+        base_radii = []
+        for metal, centroid, metal_element, ring_element in haptic_bonds:
+            entries.append([list(metal), list(centroid), metal_element, ring_element])
+            vdw_a = vdw_by_element.get(metal_element, _DEFAULT_VDW_RADIUS)
+            vdw_b = vdw_by_element.get(ring_element, _DEFAULT_VDW_RADIUS)
+            base_radii.append(_bond_radius(vdw_a, vdw_b, model))
+            for first, second, _dot_element, _second_element, _order in _haptic_dot_segments(
+                metal, centroid, metal_element
+            ):
+                start = len(vertices)
+                vertices.extend((_display_point(first), _display_point(second)))
+                edges.append((start, start + 1))
+        # One shared bevel radius: use the largest so no dot is under-drawn.
+        haptic_base_bond_radius = max(base_radii)
+        haptic_bond_radius = haptic_base_bond_radius * getattr(
+            scene,
+            "cgn_haptic_bond_radius",
+            _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
+        )
+        existing_haptic = next(
+            (
+                obj
+                for obj in root.objects
+                if obj.get("cgn_role") == "bonds" and obj.get("cgn_haptic_bond")
+            ),
+            None,
+        )
+        if append_only and existing_haptic is not None:
+            # Fold the bonds detected during this grow into the single haptic
+            # object: creating a new one per grow would add
+            # CGN_Bonds_Haptic.001, .002, ... to the outliner forever.
+            try:
+                known = list(json.loads(existing_haptic.get("cgn_haptic_bonds", "[]")))
+            except (TypeError, ValueError):
+                known = []
+            known_keys = {
+                (
+                    tuple(_bond_point_key(entry[0])),
+                    tuple(_bond_point_key(entry[1])),
+                )
+                for entry in known
+            }
+            for entry in entries:
+                key = (
+                    tuple(_bond_point_key(entry[0])),
+                    tuple(_bond_point_key(entry[1])),
+                )
+                if key in known_keys:
+                    continue
+                known_keys.add(key)
+                known.append(entry)
+            existing_haptic["cgn_haptic_bonds"] = json.dumps(known)
+            existing_haptic["cgn_haptic_base_bond_radius"] = max(
+                float(existing_haptic.get("cgn_haptic_base_bond_radius", 0.0)),
+                haptic_base_bond_radius,
+            )
+            try:
+                _update_haptic_bond_style(scene, bpy.context)
+            except Exception:
+                traceback.print_exc()
+        else:
+            obj_name = "CGN_Bonds_Haptic"
+            mesh = bpy.data.meshes.new(f"{obj_name}_Edges")
+            mesh.from_pydata(vertices, edges, [])
+            mesh.update()
+            obj = bpy.data.objects.new(obj_name, mesh)
+            obj["cgn_role"] = "bonds"
+            obj["cgn_haptic_bond"] = True
+            # Store the raw metal->centroid pairs so the style updater can
+            # rebuild every dot in the single mesh from a color/radius change.
+            obj["cgn_haptic_bonds"] = json.dumps(entries)
+            obj["cgn_haptic_base_bond_radius"] = haptic_base_bond_radius
+            obj["cgn_base_radius"] = haptic_bond_radius
+            _link_structure_object(root, obj)
+            material = _make_material(
+                "CGN_Haptic_Bond_Mat",
+                getattr(scene, "cgn_haptic_bond_color", _HAPTIC_BOND_COLOR_DEFAULT),
+            )
+            _add_geometry_nodes_modifier(obj, node_group, haptic_bond_radius, material)
     root["cgn_bond_settings_signature"] = settings_signature
     if _BOND_SPATIAL_CACHE is not None and _BOND_SPATIAL_CACHE.get("root_id") == root_id:
         # Remember the cart-space segments this call left on screen so the next
@@ -836,6 +931,74 @@ def _update_aromatic_torus_style(scene, context):
         base_radius = float(obj["cgn_aromatic_base_bond_radius"]) * scene.cgn_aromatic_torus_width
         obj["cgn_base_radius"] = base_radius
         radius = base_radius
+        for modifier in obj.modifiers:
+            if modifier.type == "NODES" and modifier.node_group is not None:
+                _set_modifier_input(modifier, modifier.node_group, "Radius", radius)
+                _set_modifier_input(modifier, modifier.node_group, "Material", material)
+        obj.update_tag(refresh={"OBJECT", "DATA"})
+    if context.view_layer is not None:
+        context.view_layer.update()
+
+
+def _update_haptic_bond_style(scene, context):
+    """Re-apply colour and radius to the single haptic-bond object.
+
+    The dotted metal->centroid bonds are baked as mesh edges (their geometry
+    only depends on the stored metal->centroid pairs), so a colour or radius
+    change never needs a full bond rebuild: the stored pairs are played back
+    into the mesh and the modifier inputs are refreshed, mirroring
+    ``_update_aromatic_torus_style``.
+    """
+    root = _active_root(scene)
+    if root is None:
+        return
+    material = _make_material(
+        "CGN_Haptic_Bond_Mat",
+        getattr(scene, "cgn_haptic_bond_color", _HAPTIC_BOND_COLOR_DEFAULT),
+    )
+    radius_scale = getattr(
+        scene,
+        "cgn_haptic_bond_radius",
+        _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
+    )
+    for obj in root.objects:
+        if not obj.get("cgn_haptic_bond"):
+            continue
+        try:
+            entries = [
+                (tuple(item[0]), tuple(item[1]), str(item[2]), str(item[3]))
+                for item in json.loads(obj.get("cgn_haptic_bonds", "[]"))
+            ]
+        except (TypeError, ValueError, IndexError):
+            continue
+        vertices = []
+        edges = []
+        for metal, centroid, metal_element, _ring_element in entries:
+            for (
+                first,
+                second,
+                _dot_element,
+                _second_element,
+                _order,
+            ) in _haptic_dot_segments(metal, centroid, metal_element):
+                start = len(vertices)
+                vertices.extend((_display_point(first), _display_point(second)))
+                edges.append((start, start + 1))
+        mesh = obj.data
+        if len(mesh.vertices) != len(vertices):
+            mesh.clear_geometry()
+            mesh.from_pydata(vertices, edges, [])
+        else:
+            for vertex, position in zip(mesh.vertices, vertices, strict=True):
+                vertex.co = position
+            if len(mesh.edges) != len(edges):
+                mesh.edges.clear()
+                for first, second in edges:
+                    mesh.edges.new((first, second))
+        mesh.update()
+        base_radius = float(obj.get("cgn_haptic_base_bond_radius", 0.0))
+        radius = base_radius * radius_scale
+        obj["cgn_base_radius"] = radius
         for modifier in obj.modifiers:
             if modifier.type == "NODES" and modifier.node_group is not None:
                 _set_modifier_input(modifier, modifier.node_group, "Radius", radius)

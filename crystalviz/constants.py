@@ -175,7 +175,22 @@ _CHEMDRAW_DASH_LENGTH = 0.15
 _CHEMDRAW_DASH_GAP = 0.10
 
 
+# Dotted run of a haptic (metal -> ring centroid) bond, in Angstrom.  The dash
+# is much shorter than the gap so the bond reads as a dotted line -- distinct
+# from the dense hatch of a delocalised bond.
+_HAPTIC_DASH_LENGTH = 0.12
+
+
+_HAPTIC_DASH_GAP = 0.26
+
+
 _BOND_COLOR_DEFAULT = (0.16, 0.16, 0.18, 1.0)
+
+
+_HAPTIC_BOND_COLOR_DEFAULT = (0.5, 0.25, 0.65, 1.0)
+
+
+_HAPTIC_BOND_RADIUS_SCALE_DEFAULT = 1.0
 
 
 _AROMATIC_TORUS_SIZE_DEFAULT = 0.55

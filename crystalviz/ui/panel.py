@@ -92,145 +92,6 @@ class CGN_PT_panel(Panel):
             )
 
 
-class CGN_PT_build(Panel):
-    bl_label = "Build"
-    bl_idname = "CGN_PT_build"
-    bl_space_type = "VIEW_3D"
-    bl_region_type = "UI"
-    bl_category = "CrystalViz"
-    bl_parent_id = "CGN_PT_panel"
-    bl_order = 1
-
-    @classmethod
-    def poll(cls, context):
-        return _active_root(context.scene) is not None
-
-    def draw(self, context):
-        layout = self.layout
-        layout.menu("CGN_MT_fill", text="Fill", icon="MESH_GRID")
-        layout.operator("cgn.grow_further", text="Grow Structure", icon="ADD").all_atoms = True
-        layout.operator(
-            "cgn.select_growth_atoms",
-            text="Grow Selected Atoms",
-            icon="RESTRICT_SELECT_OFF",
-        )
-        layout.separator()
-        layout.operator("cgn.delete_atoms", text="Delete Atoms", icon="X")
-        layout.separator()
-        layout.prop(
-            context.scene,
-            "cgn_show_hydrogens",
-            text="Show Hydrogens",
-            icon="HIDE_OFF" if context.scene.cgn_show_hydrogens else "HIDE_ON",
-        )
-
-
-class CGN_PT_connectivity(Panel):
-    bl_label = "Connectivity"
-    bl_idname = "CGN_PT_connectivity"
-    bl_space_type = "VIEW_3D"
-    bl_region_type = "UI"
-    bl_category = "CrystalViz"
-    bl_parent_id = "CGN_PT_panel"
-    bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 2
-
-    @classmethod
-    def poll(cls, context):
-        return _active_root(context.scene) is not None
-
-    def draw(self, context):
-        layout = self.layout
-        if _active_root(context.scene) is None:
-            return
-        layout.label(text="Distances in Å. Toggle pairs and set inclusive minimum/maximum.")
-        for item in context.scene.cgn_connectivity_pairs:
-            row = layout.row(align=True)
-            row.prop(item, "enabled", text="")
-            row.label(text=f"{item.element_a} — {item.element_b}")
-            row.prop(item, "min_distance", text="Min")
-            row.prop(item, "max_distance", text="Max")
-        buttons = layout.row(align=True)
-        buttons.operator("cgn.update_connectivity", text="Update Bonds", icon="FILE_REFRESH")
-        buttons.operator("cgn.rebuild_connectivity", text="Reset Default", icon="LOOP_BACK")
-
-
-class CGN_PT_unit_cell(Panel):
-    bl_label = "Unit Cell"
-    bl_idname = "CGN_PT_unit_cell"
-    bl_space_type = "VIEW_3D"
-    bl_region_type = "UI"
-    bl_category = "CrystalViz"
-    bl_parent_id = "CGN_PT_panel"
-    bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 3
-
-    @classmethod
-    def poll(cls, context):
-        return _active_root(context.scene) is not None
-
-    def draw(self, context):
-        layout = self.layout
-        settings = context.scene.cgn_unit_cell_settings
-        layout.prop(settings, "show_unit_cell", text="Show Unit Cell", icon="MESH_CUBE")
-        layout.operator(
-            "cgn.pack_cell_boxes",
-            text="Pack Unit-Cells (Faces & Edges)...",
-            icon="MESH_CUBE",
-        )
-        if not settings.show_unit_cell:
-            return
-        column = layout.column(align=True)
-        column.prop(settings, "face_color", text="Face Color")
-        column.prop(settings, "face_transparency", text="Face Transparency")
-        column.prop(settings, "edge_color", text="Edge Color")
-        column.prop(settings, "edge_thickness", text="Edge Thickness")
-
-
-class CGN_PT_transform(Panel):
-    bl_label = "Structure Transform"
-    bl_idname = "CGN_PT_transform"
-    bl_space_type = "VIEW_3D"
-    bl_region_type = "UI"
-    bl_category = "CrystalViz"
-    bl_parent_id = "CGN_PT_panel"
-    bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 4
-
-    @classmethod
-    def poll(cls, context):
-        return _active_root(context.scene) is not None
-
-    def draw(self, context):
-        layout = self.layout
-        scene = context.scene
-        empty = _structure_root_object(_active_root(scene))
-        if empty is None:
-            layout.label(text="Move, rotate and scale the whole structure.")
-            layout.operator(
-                "cgn.add_structure_root",
-                text="Enable Transform Root",
-                icon="EMPTY_AXIS",
-            )
-            return
-        layout.label(text="Atoms, bonds, unit cell and polyhedra follow:")
-        layout.label(text=empty.name, icon="EMPTY_AXIS")
-        column = layout.column(align=True)
-        column.prop(empty, "location", text="Move")
-        column.prop(empty, "rotation_euler", text="Rotate")
-        layout.prop(scene, "cgn_structure_scale", text="Scale")
-        layout.operator(
-            "cgn.center_structure_cog",
-            text="Centre on Centre of Gravity",
-            icon="PIVOT_CURSOR",
-        )
-        layout.operator(
-            "cgn.reset_structure_transform",
-            text="Reset Transform",
-            icon="LOOP_BACK",
-        )
-
-
 class CGN_PT_view(Panel):
     bl_label = "View"
     bl_idname = "CGN_PT_view"
@@ -239,7 +100,7 @@ class CGN_PT_view(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 5
+    bl_order = 1
 
     @classmethod
     def poll(cls, context):
@@ -268,6 +129,101 @@ class CGN_PT_view(Panel):
         apply.direction = scene.cgn_view_kind
 
 
+class CGN_PT_unit_cell(Panel):
+    bl_label = "Unit Cell"
+    bl_idname = "CGN_PT_unit_cell"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "CrystalViz"
+    bl_parent_id = "CGN_PT_panel"
+    bl_options = {"DEFAULT_CLOSED"}
+    bl_order = 2
+
+    @classmethod
+    def poll(cls, context):
+        return _active_root(context.scene) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        settings = context.scene.cgn_unit_cell_settings
+        layout.prop(settings, "show_unit_cell", text="Show Unit Cell", icon="MESH_CUBE")
+        layout.operator(
+            "cgn.pack_cell_boxes",
+            text="Pack Unit-Cells (Faces & Edges)...",
+            icon="MESH_CUBE",
+        )
+        if not settings.show_unit_cell:
+            return
+        column = layout.column(align=True)
+        column.prop(settings, "face_color", text="Face Color")
+        column.prop(settings, "face_transparency", text="Face Transparency")
+        column.prop(settings, "edge_color", text="Edge Color")
+        column.prop(settings, "edge_thickness", text="Edge Thickness")
+
+
+class CGN_PT_connectivity(Panel):
+    bl_label = "Connectivity"
+    bl_idname = "CGN_PT_connectivity"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "CrystalViz"
+    bl_parent_id = "CGN_PT_panel"
+    bl_options = {"DEFAULT_CLOSED"}
+    bl_order = 3
+
+    @classmethod
+    def poll(cls, context):
+        return _active_root(context.scene) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        if _active_root(context.scene) is None:
+            return
+        layout.label(text="Distances in Å. Toggle pairs and set inclusive minimum/maximum.")
+        for item in context.scene.cgn_connectivity_pairs:
+            row = layout.row(align=True)
+            row.prop(item, "enabled", text="")
+            row.label(text=f"{item.element_a} — {item.element_b}")
+            row.prop(item, "min_distance", text="Min")
+            row.prop(item, "max_distance", text="Max")
+        buttons = layout.row(align=True)
+        buttons.operator("cgn.update_connectivity", text="Update Bonds", icon="FILE_REFRESH")
+        buttons.operator("cgn.rebuild_connectivity", text="Reset Default", icon="LOOP_BACK")
+
+
+class CGN_PT_build(Panel):
+    bl_label = "Build"
+    bl_idname = "CGN_PT_build"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "CrystalViz"
+    bl_parent_id = "CGN_PT_panel"
+    bl_order = 4
+
+    @classmethod
+    def poll(cls, context):
+        return _active_root(context.scene) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        layout.menu("CGN_MT_fill", text="Fill", icon="MESH_GRID")
+        layout.operator("cgn.grow_further", text="Grow Structure", icon="ADD").all_atoms = True
+        layout.operator(
+            "cgn.select_growth_atoms",
+            text="Grow Selected Atoms",
+            icon="RESTRICT_SELECT_OFF",
+        )
+        layout.separator()
+        layout.operator("cgn.delete_atoms", text="Delete Atoms", icon="X")
+        layout.separator()
+        layout.prop(
+            context.scene,
+            "cgn_show_hydrogens",
+            text="Show Hydrogens",
+            icon="HIDE_OFF" if context.scene.cgn_show_hydrogens else "HIDE_ON",
+        )
+
+
 class CGN_PT_model_style(Panel):
     bl_label = "Atom Model & Style"
     bl_idname = "CGN_PT_model_style"
@@ -276,7 +232,7 @@ class CGN_PT_model_style(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 6
+    bl_order = 5
 
     @classmethod
     def poll(cls, context):
@@ -366,7 +322,7 @@ class CGN_PT_bond_style(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 7
+    bl_order = 6
 
     @classmethod
     def poll(cls, context):
@@ -419,7 +375,7 @@ class CGN_PT_polyhedra(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 8
+    bl_order = 7
 
     @classmethod
     def poll(cls, context):
@@ -504,6 +460,50 @@ class CGN_PT_polyhedra(Panel):
                 text="Create polyhedra above to configure their style.",
                 icon="INFO",
             )
+
+
+class CGN_PT_transform(Panel):
+    bl_label = "Structure Transform"
+    bl_idname = "CGN_PT_transform"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "CrystalViz"
+    bl_parent_id = "CGN_PT_panel"
+    bl_options = {"DEFAULT_CLOSED"}
+    bl_order = 8
+
+    @classmethod
+    def poll(cls, context):
+        return _active_root(context.scene) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        empty = _structure_root_object(_active_root(scene))
+        if empty is None:
+            layout.label(text="Move, rotate and scale the whole structure.")
+            layout.operator(
+                "cgn.add_structure_root",
+                text="Enable Transform Root",
+                icon="EMPTY_AXIS",
+            )
+            return
+        layout.label(text="Atoms, bonds, unit cell and polyhedra follow:")
+        layout.label(text=empty.name, icon="EMPTY_AXIS")
+        column = layout.column(align=True)
+        column.prop(empty, "location", text="Move")
+        column.prop(empty, "rotation_euler", text="Rotate")
+        layout.prop(scene, "cgn_structure_scale", text="Scale")
+        layout.operator(
+            "cgn.center_structure_cog",
+            text="Centre on Centre of Gravity",
+            icon="PIVOT_CURSOR",
+        )
+        layout.operator(
+            "cgn.reset_structure_transform",
+            text="Reset Transform",
+            icon="LOOP_BACK",
+        )
 
 
 class CGN_PT_quality(Panel):

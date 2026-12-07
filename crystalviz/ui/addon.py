@@ -130,14 +130,14 @@ _CLASSES = (
     CGN_MT_fill,
     CGN_MT_viewport,
     CGN_PT_panel,
-    CGN_PT_build,
-    CGN_PT_connectivity,
-    CGN_PT_unit_cell,
-    CGN_PT_transform,
     CGN_PT_view,
+    CGN_PT_unit_cell,
+    CGN_PT_connectivity,
+    CGN_PT_build,
     CGN_PT_model_style,
     CGN_PT_bond_style,
     CGN_PT_polyhedra,
+    CGN_PT_transform,
     CGN_PT_quality,
 )
 

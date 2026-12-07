@@ -939,7 +939,7 @@ def _parenthesised_esd(text):
     digits = text[text.rindex("(") + 1 : -1].strip()
     try:
         decimals = len(mantissa.rpartition(".")[2]) if "." in mantissa else 0
-        esd = float(digits) * 10.0 ** -decimals
+        esd = float(digits) * 10.0**-decimals
     except (TypeError, ValueError):
         return None
     if esd > 0.0 and math.isfinite(esd):

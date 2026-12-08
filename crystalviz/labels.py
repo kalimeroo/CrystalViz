@@ -448,8 +448,10 @@ def _segments_from_meshes(root, atoms):
     the elements of its ``cgn_pair``; hidden objects (hydrogen bonds whose
     atoms are hidden) are skipped.  Two-colour element halves are re-joined
     into their full bonds through their shared midpoint, so the fallback
-    length and hit test cover the whole bond; delocalised dash runs keep
-    their drawn geometry and read short (accepted).
+    length and hit test cover the whole bond; the delocalised-dash object is
+    skipped (its edges are the *inside* offset lines, resampled into dashes by
+    Geometry Nodes — the underlying 1.5 bond is already covered by its solid
+    stroke).
     """
     elements_by_key = {
         _bond_point_key(atom["cart"]): str(atom.get("element", "X")).upper() for atom in atoms
@@ -461,6 +463,7 @@ def _segments_from_meshes(root, atoms):
             obj.get("cgn_role") != "bonds"
             or obj.get("cgn_aromatic_torus")
             or obj.get("cgn_haptic_bond")
+            or obj.get("cgn_delocalised_dash")
         ):
             continue
         if obj.hide_viewport or not obj.visible_get():

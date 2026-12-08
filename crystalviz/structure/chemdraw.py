@@ -9,8 +9,6 @@ from ..constants import (
     _AROMATIC_PLANARITY_MAX,
     _AROMATIC_TORUS_SIZE_DEFAULT,
     _CHEMDRAW_BOND_SPACING_DEFAULT,
-    _CHEMDRAW_DASH_GAP,
-    _CHEMDRAW_DASH_LENGTH,
     _display_point,
 )
 from .connectivity import _bond_edge_key, _bond_point_key
@@ -374,42 +372,6 @@ def _delocalised_inside_directions(segments, delocalised_edges):
     return inside
 
 
-def _dashed_stroke(first, second, perpendicular, offset, element_a, element_b, bond_midpoint=None):
-    """Split one offset bond line into short collinear dash segments.
-
-    The dashes are ordinary order-2 segments, so the pair bucketing, the
-    multiple-bond radius and the two-colour split all apply unchanged.  Each
-    dash carries the original bond's midpoint in its trailing field (``None``
-    for a degenerate zero-length bond): the two-colour splitter then colours a
-    whole dash with the element whose half of the *bond* it belongs to, so the
-    dashes are one colour up to the middle of the bond instead of every dash
-    being split in two at its own centre.
-    """
-    start = tuple(float(first[axis]) + perpendicular[axis] * offset for axis in range(3))
-    end = tuple(float(second[axis]) + perpendicular[axis] * offset for axis in range(3))
-    delta = tuple(end[axis] - start[axis] for axis in range(3))
-    length = math.sqrt(sum(value * value for value in delta))
-    if length <= 1e-8:
-        return [(start, end, element_a, element_b, 2, bond_midpoint)]
-    direction = tuple(value / length for value in delta)
-    dashes = []
-    position = 0.0
-    while position < length:
-        stop = min(position + _CHEMDRAW_DASH_LENGTH, length)
-        dashes.append(
-            (
-                tuple(start[axis] + direction[axis] * position for axis in range(3)),
-                tuple(start[axis] + direction[axis] * stop for axis in range(3)),
-                element_a,
-                element_b,
-                2,
-                bond_midpoint,
-            )
-        )
-        position = stop + _CHEMDRAW_DASH_GAP
-    return dashes
-
-
 def _haptic_bonds(segments, covalent_radii, bond_orders):
     """Metal->ring-centroid haptic bonds of the pi-coordinated rings.
 
@@ -485,7 +447,24 @@ def _chemdraw_segments(
     multiple_bond_directions=None,
     bond_spacing=_CHEMDRAW_BOND_SPACING_DEFAULT,
     delocalised_edges=frozenset(),
+    dash_strokes=None,
 ):
+    """Turn the raw graph segments into the offset ChemDraw stroke stream.
+
+    Every order-1 edge is drawn as one stroke on the bond axis; every
+    multiple bond as parallel strokes at the multiple-bond spacing, each
+    offset perpendicular to its axis inside the molecular plane
+    (``_multiple_bond_plane_directions``).
+
+    A delocalised 1.5 bond is one solid stroke at the spacing *outside* the
+    O-X-O angle (the term of ``_delocalised_inside_directions``).  The dashed
+    second stroke is *not* baked here: when ``dash_strokes`` is a list, each
+    delocalised edge's inside line (the undashed stroke through
+    ``+perpendicular * half``) is appended to it so the delocalised-dash
+    Geometry-Nodes object can resample it into the dash run.  With
+    ``dash_strokes`` left ``None`` (the pure helpers) the inside line is
+    simply not produced.
+    """
     multiple_bond_directions = multiple_bond_directions or {}
     rendered = []
     delocalised_inside = (
@@ -526,14 +505,17 @@ def _chemdraw_segments(
                     2,
                 )
             )
-            bond_midpoint = tuple(
-                0.5 * (float(first[axis]) + float(second[axis])) for axis in range(3)
-            )
-            rendered.extend(
-                _dashed_stroke(
-                    first, second, perpendicular, half, element_a, element_b, bond_midpoint
+            if dash_strokes is not None:
+                dash_strokes.append(
+                    (
+                        tuple(float(first[axis]) + perpendicular[axis] * half for axis in range(3)),
+                        tuple(
+                            float(second[axis]) + perpendicular[axis] * half for axis in range(3)
+                        ),
+                        element_a,
+                        element_b,
+                    )
                 )
-            )
             continue
 
         if order == 1:

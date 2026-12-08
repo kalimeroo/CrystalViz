@@ -305,6 +305,12 @@ _NODE_GROUP_BONDS = "CGN_GN_BondTubes"
 _NODE_GROUP_HAPTIC = "CGN_GN_HapticDash"
 
 
+# Dashed delocalised 1.5 bonds: resamples each inside-offset line of a
+# resonance oxo group into the ChemDraw dash run (Dash Length / Dash Gap
+# mirror ``_CHEMDRAW_DASH_*`` in display units).
+_NODE_GROUP_DELOCALISED_DASH = "CGN_GN_DelocalisedDash"
+
+
 # Shading of the haptic dot fragments: the instanced dash cylinders pass
 # through a replica of Blender's bundled "Smooth by Angle" Essentials asset
 # (there is no native node for it).  The 89-degree threshold keeps the NGON

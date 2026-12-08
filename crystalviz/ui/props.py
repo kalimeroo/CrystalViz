@@ -15,6 +15,7 @@ from ..constants import (
     _MAX_BOND_WINDOW,
     _NODE_GROUP_ATOMS,
     _NODE_GROUP_BONDS,
+    _NODE_GROUP_DELOCALISED_DASH,
     _NODE_GROUP_HAPTIC,
     _POLY_EDGE_COLOR,
     _POLY_EDGE_THICKNESS,
@@ -415,6 +416,12 @@ def _apply_quality_settings(scene):
         (_NODE_GROUP_ATOMS, "GeometryNodeMeshIcoSphere", "Subdivisions", atom_subdiv),
         (_NODE_GROUP_BONDS, "GeometryNodeCurvePrimitiveCircle", "Resolution", bond_res),
         (_NODE_GROUP_HAPTIC, "GeometryNodeMeshCylinder", "Vertices", bond_res),
+        (
+            _NODE_GROUP_DELOCALISED_DASH,
+            "GeometryNodeMeshCylinder",
+            "Vertices",
+            bond_res,
+        ),
     ):
         node_group = bpy.data.node_groups.get(name)
         if node_group is None:

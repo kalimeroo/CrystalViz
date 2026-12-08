@@ -4,7 +4,11 @@ from ..blender.collections import _active_root
 from ..blender.modifiers import _set_modifier_input
 from ..debounce import _debounce
 from ..materials import _make_material
-from .bonds import _rebuild_bonds, _update_haptic_bond_style
+from .bonds import (
+    _rebuild_bonds,
+    _update_delocalised_dash_style,
+    _update_haptic_bond_style,
+)
 
 
 def _update_bond_style(scene, context):
@@ -43,6 +47,7 @@ def _update_bond_radius_scale(scene, context):
         if obj.get("cgn_role") == "bonds"
         and not obj.get("cgn_aromatic_torus")
         and not obj.get("cgn_haptic_bond")
+        and not obj.get("cgn_delocalised_dash")
         and int(obj.get("cgn_bond_order", 1)) == 1
     ]
     if any("cgn_base_radius" not in obj for obj in bonds):
@@ -54,6 +59,7 @@ def _update_bond_radius_scale(scene, context):
             if obj.get("cgn_role") == "bonds"
             and not obj.get("cgn_aromatic_torus")
             and not obj.get("cgn_haptic_bond")
+            and not obj.get("cgn_delocalised_dash")
             and int(obj.get("cgn_bond_order", 1)) == 1
         ]
     for obj in bonds:
@@ -93,6 +99,13 @@ def _update_multiple_bond_radius_scale(scene, context):
             if modifier.type == "NODES" and modifier.node_group is not None:
                 _set_modifier_input(modifier, modifier.node_group, "Radius", radius)
                 obj.update_tag(refresh={"OBJECT", "DATA"})
+    # The delocalised 1.5 dash strokes are drawn at the multiple-bond radius
+    # (see ``_delocalised_displayed_radius``), so the Multiple Bond Radius
+    # slider resizes them with the solid double strokes they pair with.
+    if any(
+        obj.get("cgn_role") == "bonds" and obj.get("cgn_delocalised_dash") for obj in root.objects
+    ):
+        _update_delocalised_dash_style(scene, context)
     if context.view_layer is not None:
         context.view_layer.update()
 
@@ -109,6 +122,7 @@ def _update_bond_color(scene, context):
             or obj.get("cgn_bond_element")
             or obj.get("cgn_aromatic_torus")
             or obj.get("cgn_haptic_bond")
+            or obj.get("cgn_delocalised_dash")
         ):
             continue
         pair_name = str(obj.get("cgn_pair", "")).replace("|", "_")
@@ -123,5 +137,11 @@ def _update_bond_color(scene, context):
     # (see ``_haptic_bond_material``), so a colour edit recolours them too.
     if any(obj.get("cgn_role") == "bonds" and obj.get("cgn_haptic_bond") for obj in root.objects):
         _update_haptic_bond_style(scene, context)
+    # The delocalised 1.5 dashes share the scene bond colour in single-colour
+    # style too (see ``_delocalised_dash_material``).
+    if any(
+        obj.get("cgn_role") == "bonds" and obj.get("cgn_delocalised_dash") for obj in root.objects
+    ):
+        _update_delocalised_dash_style(scene, context)
     if context.view_layer is not None:
         context.view_layer.update()

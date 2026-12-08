@@ -17,6 +17,8 @@ from ..constants import (
     _BOND_RADIUS_SCALE_DEFAULT,
     _BOND_VDW_FACTOR,
     _CHEMDRAW_BOND_SPACING_DEFAULT,
+    _CHEMDRAW_DASH_GAP,
+    _CHEMDRAW_DASH_LENGTH,
     _CHEMDRAW_MULTIPLE_BOND_RADIUS_SCALE,
     _DEFAULT_VDW_RADIUS,
     _DISPLAY_SCALE,
@@ -32,7 +34,7 @@ from ..constants import (
     _display_point,
 )
 from ..materials import _make_material
-from ..nodes import _make_haptic_node_group, _make_node_group
+from ..nodes import _make_delocalised_dash_node_group, _make_haptic_node_group, _make_node_group
 from .chemdraw import (
     _aromatic_torus_segments,
     _chemdraw_bond_orders,
@@ -544,6 +546,12 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
         for _metal, _centroid, _metal_element, _ring_element, hidden in haptic_bonds:
             haptic_hidden_pairs |= hidden
     two_color = getattr(scene, "cgn_bond_style", "SINGLE_COLOR") == "TWO_COLOR"
+    # One inside-offset line per delocalised edge: the solid stroke of each
+    # 1.5 bond goes to its pair's order-2 stream below, and the parallel
+    # dashed stroke is collected here and rendered by the dedicated
+    # delocalised-dash object after the loop (Geometry Nodes resamples each
+    # stored line into the ChemDraw dash run).
+    dash_strokes = []
     for key, segments in sorted(by_pair.items()):
         if centre_keys:
             segments = [
@@ -580,6 +588,7 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                     _CHEMDRAW_BOND_SPACING_DEFAULT,
                 ),
                 delocalised_edges,
+                dash_strokes=dash_strokes,
             )
             if chemdraw
             else segments
@@ -884,6 +893,102 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                 dash_length=_haptic_dash_length(scene),
                 dash_gap=_haptic_dash_gap(scene),
             )
+    if dash_strokes:
+        # A resonance oxo group (carboxylate, phosphate, ...) draws its 1.5
+        # bond as one solid stroke in the pair stream above plus a dashed
+        # stroke *inside* the O-X-O angle.  The dashes are not baked into the
+        # stream: each delocalised edge's inside line is stored as one edge of
+        # a single CGN_Bonds_Delocalised object and the dedicated Geometry-
+        # Nodes graph resamples every edge into the ChemDraw dash run (Dash
+        # Length / Dash Gap mirror ``_CHEMDRAW_DASH_*``), so the whole dashed
+        # layer is instanced exactly like the haptic dots instead of
+        # Python-baked per-dash tubes.  Two-colour style splits each inside
+        # line at the bond middle and buckets the halves per element, so every
+        # element-side object paints with that element's half of every bond.
+        base_radii = []
+        entries = []
+        for first, second, element_a, element_b in dash_strokes:
+            vdw_a = vdw_by_element.get(str(element_a).upper(), _DEFAULT_VDW_RADIUS)
+            vdw_b = vdw_by_element.get(str(element_b).upper(), _DEFAULT_VDW_RADIUS)
+            base_radii.append(
+                _bond_radius(vdw_a, vdw_b, model) * _CHEMDRAW_MULTIPLE_BOND_RADIUS_SCALE.get(2, 1.0)
+            )
+            entries.append([list(first), list(second), str(element_a), str(element_b)])
+        delocalised_base_bond_radius = max(base_radii)
+        delocalised_radius = _delocalised_displayed_radius(delocalised_base_bond_radius, scene)
+        if two_color:
+            # Split every inside line at its own middle: the inside stroke is a
+            # parallel translation of the bond, so the stroke middle is exactly
+            # the bond's middle (the line the old per-dash splitter cut at).
+            halves_by_element = {}
+            for first, second, element_a, element_b in entries:
+                midpoint = tuple(
+                    0.5 * (float(first[axis]) + float(second[axis])) for axis in range(3)
+                )
+                halves_by_element.setdefault(element_a, []).append(
+                    [list(first), list(midpoint), element_a, element_a]
+                )
+                halves_by_element.setdefault(element_b, []).append(
+                    [list(midpoint), list(second), element_b, element_b]
+                )
+            for element, half_entries in sorted(halves_by_element.items()):
+                existing = _existing_delocalised_dash_object(root, element)
+                if append_only and existing is not None:
+                    _append_delocalised_dash_strokes(
+                        existing, half_entries, delocalised_base_bond_radius, scene
+                    )
+                    continue
+                vertices, edges = _delocalised_dash_edge_geometry(half_entries)
+                if not edges:
+                    continue
+                obj_name = f"CGN_Bonds_Delocalised_{element}"
+                mesh = bpy.data.meshes.new(f"{obj_name}_Edges")
+                mesh.from_pydata(vertices, edges, [])
+                mesh.update()
+                obj = bpy.data.objects.new(obj_name, mesh)
+                obj["cgn_role"] = "bonds"
+                obj["cgn_delocalised_dash"] = True
+                obj["cgn_bond_element"] = element
+                obj["cgn_delocalised_base_bond_radius"] = delocalised_base_bond_radius
+                obj["cgn_base_radius"] = delocalised_radius
+                _link_structure_object(root, obj)
+                material = _delocalised_dash_material(scene, element)
+                _add_geometry_nodes_modifier(
+                    obj,
+                    _make_delocalised_dash_node_group(),
+                    delocalised_radius,
+                    material,
+                    dash_length=_delocalised_dash_length(),
+                    dash_gap=_delocalised_dash_gap(),
+                )
+        else:
+            existing = _existing_delocalised_dash_object(root, None)
+            if append_only and existing is not None:
+                _append_delocalised_dash_strokes(
+                    existing, entries, delocalised_base_bond_radius, scene
+                )
+            else:
+                vertices, edges = _delocalised_dash_edge_geometry(entries)
+                if edges:
+                    obj_name = "CGN_Bonds_Delocalised"
+                    mesh = bpy.data.meshes.new(f"{obj_name}_Edges")
+                    mesh.from_pydata(vertices, edges, [])
+                    mesh.update()
+                    obj = bpy.data.objects.new(obj_name, mesh)
+                    obj["cgn_role"] = "bonds"
+                    obj["cgn_delocalised_dash"] = True
+                    obj["cgn_delocalised_base_bond_radius"] = delocalised_base_bond_radius
+                    obj["cgn_base_radius"] = delocalised_radius
+                    _link_structure_object(root, obj)
+                    material = _delocalised_dash_material(scene, None)
+                    _add_geometry_nodes_modifier(
+                        obj,
+                        _make_delocalised_dash_node_group(),
+                        delocalised_radius,
+                        material,
+                        dash_length=_delocalised_dash_length(),
+                        dash_gap=_delocalised_dash_gap(),
+                    )
     root["cgn_bond_settings_signature"] = settings_signature
     if _BOND_SPATIAL_CACHE is not None and _BOND_SPATIAL_CACHE.get("root_id") == root_id:
         # Remember the cart-space segments this call left on screen so the next
@@ -1155,3 +1260,139 @@ def _update_haptic_bond_style(scene, context):
         obj.update_tag(refresh={"OBJECT", "DATA"})
     if context.view_layer is not None:
         context.view_layer.update()
+
+
+def _append_delocalised_dash_strokes(obj, entries, base_radius, scene):
+    """Fold new inside strokes into an existing delocalised dash object.
+
+    Duplicate edges already on the mesh are skipped, the stored base radius
+    grows to the largest seen, and the style updater refreshes the modifier
+    inputs so the new strokes inherit the current radius / materials.
+    """
+    segments = [
+        (_display_point(first), _display_point(second))
+        for first, second, _element_a, _element_b in entries
+    ]
+    _append_bond_segments(obj, segments, dedupe=True)
+    obj["cgn_delocalised_base_bond_radius"] = max(
+        float(obj.get("cgn_delocalised_base_bond_radius", 0.0)),
+        float(base_radius),
+    )
+    try:
+        _update_delocalised_dash_style(scene, bpy.context)
+    except Exception:
+        traceback.print_exc()
+    return True
+
+
+def _update_delocalised_dash_style(scene, context):
+    """Re-apply colour, radius and dash inputs to the delocalised dash object(s).
+
+    The dashed inside strokes of the 1.5 bonds are instanced by the
+    delocalised-dash Geometry-Nodes graph (the mesh is one edge per stored
+    line), so a colour, radius or style change never needs a full bond rebuild
+    or a mesh rewrite: only the modifier inputs are refreshed, mirroring
+    ``_update_haptic_bond_style``.
+    """
+    root = _active_root(scene)
+    if root is None:
+        return
+    dash_length = _delocalised_dash_length()
+    dash_gap = _delocalised_dash_gap()
+    for obj in root.objects:
+        if not obj.get("cgn_delocalised_dash"):
+            continue
+        radius = _delocalised_displayed_radius(
+            float(obj.get("cgn_delocalised_base_bond_radius", 0.0)),
+            scene,
+        )
+        obj["cgn_base_radius"] = radius
+        material = _delocalised_dash_material(scene, obj.get("cgn_bond_element") or None)
+        for modifier in obj.modifiers:
+            if modifier.type == "NODES" and modifier.node_group is not None:
+                _set_modifier_input(modifier, modifier.node_group, "Radius", radius)
+                _set_modifier_input(modifier, modifier.node_group, "Material", material)
+                _set_modifier_input(modifier, modifier.node_group, "Dash Length", dash_length)
+                _set_modifier_input(modifier, modifier.node_group, "Dash Gap", dash_gap)
+        obj.update_tag(refresh={"OBJECT", "DATA"})
+    if context.view_layer is not None:
+        context.view_layer.update()
+
+
+def _existing_delocalised_dash_object(root, element):
+    """The delocalised-dash object for *element* (``None`` = single-colour)."""
+    for obj in root.objects:
+        if obj.get("cgn_role") != "bonds" or not obj.get("cgn_delocalised_dash"):
+            continue
+        if (obj.get("cgn_bond_element") or None) != element:
+            continue
+        return obj
+    return None
+
+
+def _delocalised_dash_length():
+    """Display units of one delocalised dash (from ``_CHEMDRAW_DASH_LENGTH``)."""
+    return _CHEMDRAW_DASH_LENGTH * _DISPLAY_SCALE
+
+
+def _delocalised_dash_gap():
+    """Display units of the delocalised dash gap (from ``_CHEMDRAW_DASH_GAP``)."""
+    return _CHEMDRAW_DASH_GAP * _DISPLAY_SCALE
+
+
+def _delocalised_displayed_radius(base_radius, scene):
+    """Displayed bevel radius of a delocalised dash for *scene*.
+
+    The dashed stroke replaces the second stroke of the 1.5 bond: its
+    thickness is the order-2 multiple-bond radius
+    (``_CHEMDRAW_MULTIPLE_BOND_RADIUS_SCALE`` applied at build time) and
+    follows the Multiple Bond Radius slider exactly like the solid stroke it
+    pairs with.
+    """
+    scale = getattr(
+        scene,
+        "cgn_multiple_bond_radius_scale",
+        _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
+    )
+    return float(base_radius) * scale
+
+
+def _delocalised_dash_material(scene, element):
+    """The material of the delocalised dash object(s).
+
+    Single-colour style paints the dashes with the scene bond colour
+    (refreshed by ``_update_bond_color``, like every order-1 bond); two-colour
+    style uses the element half's own ``CGN_Mat_<element>`` material exactly
+    like the solid double strokes, so a palette edit recolours the dashes with
+    the rest of that element's bonds.
+    """
+    if element is not None and getattr(scene, "cgn_bond_style", "SINGLE_COLOR") == "TWO_COLOR":
+        style = _atom_style(scene, element)
+        return _make_material(f"CGN_Mat_{element}", style.color, style.roughness)
+    return _make_material(
+        "CGN_Delocalised_Dash_Mat",
+        getattr(scene, "cgn_bond_color", _BOND_COLOR_DEFAULT),
+    )
+
+
+def _delocalised_dash_edge_geometry(entries):
+    """Mesh edges for the stored inside strokes, in display space.
+
+    One edge per stroke: the delocalised-dash Geometry-Nodes graph resamples
+    every edge into the ChemDraw dash run at render time, so the stored mesh
+    carries each raw offset line instead of the Python-baked dash tiling.  A
+    degenerate zero-length stroke (an exactly-coincident midpoint after the
+    two-colour split) is dropped, mirroring the old ``_dashed_stroke`` guard.
+    """
+    vertices = []
+    edges = []
+    for first, second, _element_a, _element_b in entries:
+        if all(
+            math.isclose(float(a), float(b), abs_tol=1e-9)
+            for a, b in zip(first, second, strict=False)
+        ):
+            continue
+        start = len(vertices)
+        vertices.extend((_display_point(first), _display_point(second)))
+        edges.append((start, start + 1))
+    return vertices, edges

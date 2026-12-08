@@ -305,6 +305,20 @@ _NODE_GROUP_BONDS = "CGN_GN_BondTubes"
 _NODE_GROUP_HAPTIC = "CGN_GN_HapticDash"
 
 
+# Shading of the haptic dot fragments: the instanced dash cylinders pass
+# through a replica of Blender's bundled "Smooth by Angle" Essentials asset
+# (there is no native node for it).  The 89-degree threshold keeps the NGON
+# caps' rim crisp while the twelve-sided tube reads as a round dot.
+_HAPTIC_SHADE_SMOOTH_ANGLE = 89.0
+
+
+# In-graph replica of the "Smooth by Angle" node-group asset (Edge Angle with
+# a Less-Equal Compare, an EDGE-domain Set Shade Smooth honouring pre-existing
+# smooth edges unless Ignore Sharpness is set, then a FACE-domain Set Shade
+# Smooth).  Shared by every haptic dash graph.
+_NODE_GROUP_SMOOTH_BY_ANGLE = "CGN_GN_SmoothByAngle"
+
+
 _NODE_GROUP_ELLIPSOIDS = "CGN_GN_AtomEllipsoids_ORTEP"
 
 

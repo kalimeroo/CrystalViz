@@ -1,5 +1,7 @@
 """Geometry-Nodes group builders for the atom, bond, cell and polyhedra models."""
 
+import math
+
 import bpy
 
 from .blender.objects import _ensure_shade_smooth
@@ -8,8 +10,10 @@ from .constants import (
     _DISPLAY_SCALE,
     _HAPTIC_DASH_GAP,
     _HAPTIC_DASH_LENGTH,
+    _HAPTIC_SHADE_SMOOTH_ANGLE,
     _NODE_GROUP_HAPTIC,
     _NODE_GROUP_POLYHEDRA,
+    _NODE_GROUP_SMOOTH_BY_ANGLE,
     _UNIT_CELL_EDGE_THICKNESS,
 )
 
@@ -135,15 +139,105 @@ def _ensure_fill_caps_socket(node_group):
         )
 
 
-def _ensure_haptic_shade_smooth(node_group):
-    """Add a Set Shade Smooth node to the haptic dash group if it is missing.
+def _make_smooth_by_angle_node_group():
+    """Replica of the bundled "Smooth by Angle" Essentials asset node group.
 
-    Graphs built before the dash cylinders were shade-smoothed leave every
-    fragment as a flat-shaded prism; the node is spliced between Realize
-    Instances and Set Material, exactly where the fresh builder puts it, so a
-    scene saved by an earlier build picks up the round dots without a rebuild.
+    Blender ships Auto Smooth "by angle" as an asset *node group* (Edges to
+    Face Groups is not involved): there is no native ``bpy.types`` class for
+    it, and the Essentials library is not loadable headless.  This builds the
+    official graph node for node -- an Edge Angle thresholded by a
+    Less-Equal Compare, an EDGE-domain Set Shade Smooth whose selection keeps
+    every edge the mesh already marks smooth unless Ignore Sharpness is set,
+    and a FACE-domain Set Shade Smooth behind it that smooths everything the
+    edge pass did not make sharp -- so the haptic dash cylinders get the same
+    crisp-rim, round-tube shading the user adds by hand, deterministically and
+    on every supported Blender.  The group is shared by all haptic dash graphs
+    (one data block, like every other CGN group).
     """
-    if any(node.bl_idname == "GeometryNodeSetShadeSmooth" for node in node_group.nodes):
+    node_group = bpy.data.node_groups.get(_NODE_GROUP_SMOOTH_BY_ANGLE)
+    if node_group is not None:
+        return node_group
+
+    node_group = bpy.data.node_groups.new(_NODE_GROUP_SMOOTH_BY_ANGLE, "GeometryNodeTree")
+    mesh_in = node_group.interface.new_socket(
+        name="Mesh", in_out="INPUT", socket_type="NodeSocketGeometry"
+    )
+    angle_in = node_group.interface.new_socket(
+        name="Angle", in_out="INPUT", socket_type="NodeSocketFloat"
+    )
+    angle_in.default_value = math.radians(_HAPTIC_SHADE_SMOOTH_ANGLE)
+    ignore_in = node_group.interface.new_socket(
+        name="Ignore Sharpness", in_out="INPUT", socket_type="NodeSocketBool"
+    )
+    ignore_in.default_value = False
+    mesh_out = node_group.interface.new_socket(
+        name="Mesh", in_out="OUTPUT", socket_type="NodeSocketGeometry"
+    )
+
+    nodes = node_group.nodes
+    links = node_group.links
+    group_in = nodes.new("NodeGroupInput")
+    group_out = nodes.new("NodeGroupOutput")
+    is_edge_smooth = nodes.new("GeometryNodeInputEdgeSmooth")
+    is_shade_smooth = nodes.new("GeometryNodeInputShadeSmooth")
+    edge_angle = nodes.new("GeometryNodeInputMeshEdgeAngle")
+    compare = nodes.new("FunctionNodeCompare")
+    compare.operation = "LESS_EQUAL"
+    compare.data_type = "FLOAT"
+    compare.mode = "ELEMENT"
+    set_edges = nodes.new("GeometryNodeSetShadeSmooth")
+    set_edges.domain = "EDGE"
+    set_faces = nodes.new("GeometryNodeSetShadeSmooth")
+    set_faces.domain = "FACE"
+    select_edges = nodes.new("FunctionNodeBooleanMath")
+    select_edges.operation = "OR"
+    shade_any = nodes.new("FunctionNodeBooleanMath")
+    shade_any.operation = "OR"
+    keep_smooth = nodes.new("FunctionNodeBooleanMath")
+    keep_smooth.operation = "AND"
+
+    group_in.location = (-900, 0)
+    group_out.location = (400, 100)
+    is_edge_smooth.location = (-650, 250)
+    is_shade_smooth.location = (-650, 450)
+    edge_angle.location = (-650, 50)
+    compare.location = (-400, 50)
+    set_edges.location = (-150, 100)
+    set_faces.location = (150, 100)
+    select_edges.location = (-200, 250)
+    shade_any.location = (-450, 450)
+    keep_smooth.location = (-200, 50)
+
+    links.new(is_edge_smooth.outputs["Smooth"], select_edges.inputs[0])
+    links.new(group_in.outputs[ignore_in.identifier], select_edges.inputs[1])
+    links.new(select_edges.outputs[0], set_edges.inputs["Selection"])
+    links.new(edge_angle.outputs["Unsigned Angle"], compare.inputs["A"])
+    links.new(group_in.outputs[angle_in.identifier], compare.inputs["B"])
+    links.new(is_shade_smooth.outputs["Smooth"], shade_any.inputs[0])
+    links.new(group_in.outputs[ignore_in.identifier], shade_any.inputs[1])
+    links.new(compare.outputs[0], keep_smooth.inputs[0])
+    links.new(shade_any.outputs[0], keep_smooth.inputs[1])
+    links.new(keep_smooth.outputs[0], set_edges.inputs["Shade Smooth"])
+    links.new(group_in.outputs[mesh_in.identifier], set_edges.inputs["Geometry"])
+    links.new(set_edges.outputs["Geometry"], set_faces.inputs["Geometry"])
+    links.new(set_faces.outputs["Geometry"], group_out.inputs[mesh_out.identifier])
+    return node_group
+
+
+def _ensure_haptic_shade_smooth(node_group):
+    """Upgrade the haptic dash group's shading to the Smooth by Angle node.
+
+    A graph built by an earlier build splices a plain Set Shade Smooth (or
+    nothing at all) between Realize Instances and Set Material; both are
+    replaced by the dedicated Smooth by Angle group replica, wired exactly
+    where the fresh builder puts it and preset to the 89-degree threshold, so
+    a scene saved by an older build picks up the round dots without a rebuild.
+    """
+    smooth_group = _make_smooth_by_angle_node_group()
+    if any(
+        node.bl_idname == "GeometryNodeGroup" and node.node_tree == smooth_group
+        for node in node_group.nodes
+    ):
         return
     realize = next(
         (node for node in node_group.nodes if node.bl_idname == "GeometryNodeRealizeInstances"),
@@ -155,25 +249,29 @@ def _ensure_haptic_shade_smooth(node_group):
     )
     if realize is None or set_material is None:
         return
-    link = next(
-        (
-            link
-            for link in node_group.links
-            if link.from_node == realize and link.to_node == set_material
-        ),
-        None,
-    )
-    if link is None:
-        return
     try:
-        smooth = node_group.nodes.new("GeometryNodeSetShadeSmooth")
+        smooth = node_group.nodes.new("GeometryNodeGroup")
     except RuntimeError:
         return
+    smooth.node_tree = smooth_group
+    smooth.inputs["Angle"].default_value = math.radians(_HAPTIC_SHADE_SMOOTH_ANGLE)
+    smooth.inputs["Ignore Sharpness"].default_value = True
     smooth.location = (300, 100)
-    source_socket = link.from_socket
-    node_group.links.remove(link)
-    node_group.links.new(source_socket, smooth.inputs["Geometry"])
-    node_group.links.new(smooth.outputs["Geometry"], set_material.inputs["Geometry"])
+    source_socket = realize.outputs["Geometry"]
+    # Drop the old shading chain (a direct link, or the Set Shade Smooth the
+    # previous build left between Realize and Set Material) and splice the
+    # group node in its place.
+    for link in list(node_group.links):
+        if link.to_node.bl_idname == "GeometryNodeSetShadeSmooth":
+            node_group.links.remove(link)
+        elif link.from_node is realize and link.to_node is set_material:
+            node_group.links.remove(link)
+    for stale in [
+        node for node in node_group.nodes if node.bl_idname == "GeometryNodeSetShadeSmooth"
+    ]:
+        node_group.nodes.remove(stale)
+    node_group.links.new(source_socket, smooth.inputs["Mesh"])
+    node_group.links.new(smooth.outputs["Mesh"], set_material.inputs["Geometry"])
 
 
 def _make_haptic_node_group():
@@ -183,11 +281,13 @@ def _make_haptic_node_group():
     graph resamples it to a length-based dotted run, instances a capped
     cylinder at every sample (``fill_type`` NGON bakes the caps into the
     primitive, so no per-object Fill Caps plumbing is needed), aligns each
-    cylinder with the curve tangent and shade-smooths the fragments so every
-    dot reads as a round tube rather than a faceted prism.  ``Dash Length`` /
-    ``Dash Gap`` are live modifier inputs in display units, so the dot pattern
-    can be retuned without rebuilding the mesh (``_update_haptic_bond_style``
-    just rewrites the inputs).
+    cylinder with the curve tangent and runs the realized fragments through
+    the Smooth by Angle replica at an 89-degree threshold with Ignore
+    Sharpness on, so every dot reads as a round tube with a crisp cap rim
+    rather than a faceted prism.  ``Dash Length`` / ``Dash Gap`` are live
+    modifier inputs in display units, so the dot pattern can be retuned
+    without rebuilding the mesh (``_update_haptic_bond_style`` just rewrites
+    the inputs).
     """
     from .ui.props import _apply_quality_settings
 
@@ -245,7 +345,10 @@ def _make_haptic_node_group():
     cylinder.inputs["Vertices"].default_value = 12
     instance = nodes.new("GeometryNodeInstanceOnPoints")
     realize = nodes.new("GeometryNodeRealizeInstances")
-    smooth = nodes.new("GeometryNodeSetShadeSmooth")
+    smooth = nodes.new("GeometryNodeGroup")
+    smooth.node_tree = _make_smooth_by_angle_node_group()
+    smooth.inputs["Angle"].default_value = math.radians(_HAPTIC_SHADE_SMOOTH_ANGLE)
+    smooth.inputs["Ignore Sharpness"].default_value = True
     set_material = nodes.new("GeometryNodeSetMaterial")
 
     group_in.location = (-1000, 0)
@@ -273,8 +376,8 @@ def _make_haptic_node_group():
     links.new(group_in.outputs[dash_length_in.identifier], cylinder.inputs["Depth"])
     links.new(cylinder.outputs["Mesh"], instance.inputs["Instance"])
     links.new(instance.outputs["Instances"], realize.inputs["Geometry"])
-    links.new(realize.outputs["Geometry"], smooth.inputs["Geometry"])
-    links.new(smooth.outputs["Geometry"], set_material.inputs["Geometry"])
+    links.new(realize.outputs["Geometry"], smooth.inputs["Mesh"])
+    links.new(smooth.outputs["Mesh"], set_material.inputs["Geometry"])
     links.new(group_in.outputs[material_in.identifier], set_material.inputs["Material"])
     links.new(set_material.outputs["Geometry"], group_out.inputs[geometry_out.identifier])
     _apply_quality_settings(getattr(bpy.context, "scene", None))

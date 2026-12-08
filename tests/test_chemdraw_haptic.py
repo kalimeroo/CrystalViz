@@ -304,9 +304,62 @@ if objects:
         not any(node.bl_idname == "FunctionNodeAlignEulerToVector" for node in node_group.nodes),
     )
     check(
-        "dash fragments are shade-smoothed cylinders",
-        any(node.bl_idname == "GeometryNodeSetShadeSmooth" for node in node_group.nodes),
+        "dash fragments are shaded by the Smooth by Angle node",
+        any(
+            node.bl_idname == "GeometryNodeGroup"
+            and node.node_tree is not None
+            and node.node_tree.name == crystalviz._NODE_GROUP_SMOOTH_BY_ANGLE
+            for node in node_group.nodes
+        ),
     )
+    check(
+        "dash graph keeps no plain Set Shade Smooth node",
+        not any(node.bl_idname == "GeometryNodeSetShadeSmooth" for node in node_group.nodes),
+    )
+    smooth = [
+        node
+        for node in node_group.nodes
+        if node.bl_idname == "GeometryNodeGroup"
+        and node.node_tree is not None
+        and node.node_tree.name == crystalviz._NODE_GROUP_SMOOTH_BY_ANGLE
+    ]
+    if smooth:
+        angle = smooth[0].inputs["Angle"].default_value
+        check(
+            "smooth-by-angle threshold is 89 degrees",
+            abs(angle - math.radians(crystalviz._HAPTIC_SHADE_SMOOTH_ANGLE)) < 1e-6,
+            str(angle),
+        )
+        check(
+            "smooth-by-angle ignore sharpness is checked",
+            bool(smooth[0].inputs["Ignore Sharpness"].default_value),
+            str(smooth[0].inputs["Ignore Sharpness"].default_value),
+        )
+    smooth_group = bpy.data.node_groups.get(crystalviz._NODE_GROUP_SMOOTH_BY_ANGLE)
+    check("smooth-by-angle group replica exists", smooth_group is not None)
+    if smooth_group is not None:
+        shade = [n for n in smooth_group.nodes if n.bl_idname == "GeometryNodeSetShadeSmooth"]
+        check(
+            "smooth-by-angle marks edges then smooths the faces",
+            len(shade) == 2 and sorted(n.domain for n in shade) == ["EDGE", "FACE"],
+            str([(n.name, n.domain) for n in shade]),
+        )
+        compare = [n for n in smooth_group.nodes if n.bl_idname == "FunctionNodeCompare"]
+        check(
+            "smooth-by-angle threshold test is less-or-equal",
+            len(compare) == 1
+            and compare[0].operation == "LESS_EQUAL"
+            and compare[0].mode == "ELEMENT",
+            str([(n.operation, n.mode) for n in compare]),
+        )
+        check(
+            "smooth-by-angle reads the mesh's own smooth edges",
+            any(n.bl_idname == "GeometryNodeInputEdgeSmooth" for n in smooth_group.nodes),
+        )
+        check(
+            "smooth-by-angle honours pre-existing shade smooth",
+            any(n.bl_idname == "GeometryNodeInputShadeSmooth" for n in smooth_group.nodes),
+        )
     try:
         pairs = json.loads(obj.get("cgn_haptic_bonds", "[]"))
     except (TypeError, ValueError):
@@ -400,6 +453,82 @@ if objects:
         ),
         f"{material.name} {tuple(material.diffuse_color)}",
     )
+
+
+# The retrofit upgrade: a haptic graph saved by an earlier build splices a
+# plain Set Shade Smooth (or nothing) between Realize Instances and Set
+# Material; ``_ensure_haptic_shade_smooth`` must replace it with the Smooth by
+# Angle replica in place, wired exactly like a fresh build and idempotently.
+def legacy_haptic_graph(with_shade_smooth):
+    graph = bpy.data.node_groups.new("CGN_GN_HapticDashProbe", "GeometryNodeTree")
+    legacy_nodes = graph.nodes
+    realize = legacy_nodes.new("GeometryNodeRealizeInstances")
+    set_material = legacy_nodes.new("GeometryNodeSetMaterial")
+    if with_shade_smooth:
+        stale = legacy_nodes.new("GeometryNodeSetShadeSmooth")
+        graph.links.new(realize.outputs["Geometry"], stale.inputs["Geometry"])
+        graph.links.new(stale.outputs["Geometry"], set_material.inputs["Geometry"])
+    else:
+        graph.links.new(realize.outputs["Geometry"], set_material.inputs["Geometry"])
+    return graph
+
+
+for with_shade_smooth in (True, False):
+    probe = legacy_haptic_graph(with_shade_smooth)
+    crystalviz._ensure_haptic_shade_smooth(probe)
+    upgraded = [
+        node
+        for node in probe.nodes
+        if node.bl_idname == "GeometryNodeGroup"
+        and node.node_tree is not None
+        and node.node_tree.name == crystalviz._NODE_GROUP_SMOOTH_BY_ANGLE
+    ]
+    check(
+        f"retrofit (stale node={with_shade_smooth}): Smooth by Angle spliced in",
+        len(upgraded) == 1
+        and not any(node.bl_idname == "GeometryNodeSetShadeSmooth" for node in probe.nodes),
+        str(
+            [
+                (node.bl_idname, getattr(getattr(node, "node_tree", None), "name", None))
+                for node in probe.nodes
+            ]
+        ),
+    )
+    if upgraded:
+        check(
+            f"retrofit (stale node={with_shade_smooth}): 89 degrees preset",
+            abs(
+                upgraded[0].inputs["Angle"].default_value
+                - math.radians(crystalviz._HAPTIC_SHADE_SMOOTH_ANGLE)
+            )
+            < 1e-6,
+            str(upgraded[0].inputs["Angle"].default_value),
+        )
+        check(
+            f"retrofit (stale node={with_shade_smooth}): ignore sharpness checked",
+            bool(upgraded[0].inputs["Ignore Sharpness"].default_value),
+        )
+    realize = next(node for node in probe.nodes if node.bl_idname == "GeometryNodeRealizeInstances")
+    set_material = next(node for node in probe.nodes if node.bl_idname == "GeometryNodeSetMaterial")
+    check(
+        f"retrofit (stale node={with_shade_smooth}): chain preserves order",
+        any(
+            link.from_node == realize and link.to_node.bl_idname == "GeometryNodeGroup"
+            for link in probe.links
+        )
+        and any(
+            link.from_node.bl_idname == "GeometryNodeGroup" and link.to_node == set_material
+            for link in probe.links
+        ),
+    )
+    bpy.data.node_groups.remove(probe)
+probe = legacy_haptic_graph(True)
+crystalviz._ensure_haptic_shade_smooth(probe)
+before = {link.to_socket.identifier: link.from_node.name for link in probe.links}
+crystalviz._ensure_haptic_shade_smooth(probe)
+after = {link.to_socket.identifier: link.from_node.name for link in probe.links}
+check("retrofit is idempotent", before == after, f"{before} vs {after}")
+bpy.data.node_groups.remove(probe)
 
 # The dot segments must never enter the spatial cache: they are display-only,
 # so a later grow reclassifies the union graph with no Fe-Fe dot edges in it.

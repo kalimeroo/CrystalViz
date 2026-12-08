@@ -135,22 +135,68 @@ def _ensure_fill_caps_socket(node_group):
         )
 
 
+def _ensure_haptic_shade_smooth(node_group):
+    """Add a Set Shade Smooth node to the haptic dash group if it is missing.
+
+    Graphs built before the dash cylinders were shade-smoothed leave every
+    fragment as a flat-shaded prism; the node is spliced between Realize
+    Instances and Set Material, exactly where the fresh builder puts it, so a
+    scene saved by an earlier build picks up the round dots without a rebuild.
+    """
+    if any(node.bl_idname == "GeometryNodeSetShadeSmooth" for node in node_group.nodes):
+        return
+    realize = next(
+        (node for node in node_group.nodes if node.bl_idname == "GeometryNodeRealizeInstances"),
+        None,
+    )
+    set_material = next(
+        (node for node in node_group.nodes if node.bl_idname == "GeometryNodeSetMaterial"),
+        None,
+    )
+    if realize is None or set_material is None:
+        return
+    link = next(
+        (
+            link
+            for link in node_group.links
+            if link.from_node == realize and link.to_node == set_material
+        ),
+        None,
+    )
+    if link is None:
+        return
+    try:
+        smooth = node_group.nodes.new("GeometryNodeSetShadeSmooth")
+    except RuntimeError:
+        return
+    smooth.location = (300, 100)
+    source_socket = link.from_socket
+    node_group.links.remove(link)
+    node_group.links.new(source_socket, smooth.inputs["Geometry"])
+    node_group.links.new(smooth.outputs["Geometry"], set_material.inputs["Geometry"])
+
+
 def _make_haptic_node_group():
     """Geometry-Nodes graph that dashes the dotted haptic bonds.
 
     Each mesh edge of the haptic object is one metal->ring-centroid line; the
     graph resamples it to a length-based dotted run, instances a capped
     cylinder at every sample (``fill_type`` NGON bakes the caps into the
-    primitive, so no per-object Fill Caps plumbing is needed) and aligns each
-    cylinder with the curve tangent.  ``Dash Length`` / ``Dash Gap`` are live
-    modifier inputs in display units, so the dot pattern can be retuned
-    without rebuilding the mesh (``_update_haptic_bond_style`` just rewrites
-    the inputs).
+    primitive, so no per-object Fill Caps plumbing is needed), aligns each
+    cylinder with the curve tangent and shade-smooths the fragments so every
+    dot reads as a round tube rather than a faceted prism.  ``Dash Length`` /
+    ``Dash Gap`` are live modifier inputs in display units, so the dot pattern
+    can be retuned without rebuilding the mesh (``_update_haptic_bond_style``
+    just rewrites the inputs).
     """
     from .ui.props import _apply_quality_settings
 
     node_group = bpy.data.node_groups.get(_NODE_GROUP_HAPTIC)
     if node_group is not None:
+        # Splice in the shade-smooth node when the group predates it (a scene
+        # saved by an earlier build), exactly like ``_ensure_shade_smooth``
+        # retrofits the atom groups.
+        _ensure_haptic_shade_smooth(node_group)
         # Re-apply the scene's quality preset exactly like the other groups:
         # the cylinder's vertex count follows the bond resolution.
         _apply_quality_settings(getattr(bpy.context, "scene", None))
@@ -189,13 +235,17 @@ def _make_haptic_node_group():
     resample = nodes.new("GeometryNodeResampleCurve")
     resample.inputs["Mode"].default_value = "Length"
     tangent = nodes.new("GeometryNodeInputTangent")
-    align = nodes.new("FunctionNodeAlignEulerToVector")
+    # Align Rotation to Vector: the newer node.  The old Align Euler to Vector
+    # (FunctionNodeAlignEulerToVector) is deprecated in Blender 5.3, and its
+    # input Euler no longer composes with the rotation sockets this graph uses.
+    align = nodes.new("FunctionNodeAlignRotationToVector")
     align.axis = "Z"
     cylinder = nodes.new("GeometryNodeMeshCylinder")
     cylinder.fill_type = "NGON"
     cylinder.inputs["Vertices"].default_value = 12
     instance = nodes.new("GeometryNodeInstanceOnPoints")
     realize = nodes.new("GeometryNodeRealizeInstances")
+    smooth = nodes.new("GeometryNodeSetShadeSmooth")
     set_material = nodes.new("GeometryNodeSetMaterial")
 
     group_in.location = (-1000, 0)
@@ -207,6 +257,7 @@ def _make_haptic_node_group():
     cylinder.location = (-350, -150)
     instance.location = (0, 100)
     realize.location = (220, 100)
+    smooth.location = (300, 100)
     set_material.location = (420, 100)
     group_out.location = (620, 100)
 
@@ -222,7 +273,8 @@ def _make_haptic_node_group():
     links.new(group_in.outputs[dash_length_in.identifier], cylinder.inputs["Depth"])
     links.new(cylinder.outputs["Mesh"], instance.inputs["Instance"])
     links.new(instance.outputs["Instances"], realize.inputs["Geometry"])
-    links.new(realize.outputs["Geometry"], set_material.inputs["Geometry"])
+    links.new(realize.outputs["Geometry"], smooth.inputs["Geometry"])
+    links.new(smooth.outputs["Geometry"], set_material.inputs["Geometry"])
     links.new(group_in.outputs[material_in.identifier], set_material.inputs["Material"])
     links.new(set_material.outputs["Geometry"], group_out.inputs[geometry_out.identifier])
     _apply_quality_settings(getattr(bpy.context, "scene", None))

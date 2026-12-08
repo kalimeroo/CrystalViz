@@ -281,6 +281,32 @@ if objects:
     )
     scene.cgn_haptic_dash_length = crystalviz._HAPTIC_DASH_LENGTH
     scene.cgn_haptic_dash_gap = crystalviz._HAPTIC_DASH_GAP
+    # The dot fragments must be shade-smoothed round tubes, and their
+    # orientation must come from the 5.3-safe Align Rotation to Vector node
+    # (the Align Euler to Vector variant is deprecated upstream).
+    node_group = obj.modifiers[0].node_group
+    align_rotation = [
+        node for node in node_group.nodes if node.bl_idname == "FunctionNodeAlignRotationToVector"
+    ]
+    check(
+        "dash graph aligns cylinders with Align Rotation to Vector on Z",
+        len(align_rotation) == 1 and align_rotation[0].axis == "Z",
+        str(
+            [
+                (node.bl_idname, getattr(node, "axis", None))
+                for node in node_group.nodes
+                if "Align" in node.bl_idname
+            ]
+        ),
+    )
+    check(
+        "dash graph has no deprecated Align Euler to Vector node",
+        not any(node.bl_idname == "FunctionNodeAlignEulerToVector" for node in node_group.nodes),
+    )
+    check(
+        "dash fragments are shade-smoothed cylinders",
+        any(node.bl_idname == "GeometryNodeSetShadeSmooth" for node in node_group.nodes),
+    )
     try:
         pairs = json.loads(obj.get("cgn_haptic_bonds", "[]"))
     except (TypeError, ValueError):

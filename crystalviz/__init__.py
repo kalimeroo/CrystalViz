@@ -156,6 +156,7 @@ from .materials import (
 )
 from .nodes import (
     _ensure_fill_caps_socket,
+    _ensure_haptic_shade_smooth,
     _make_haptic_node_group,
     _make_node_group,
     _make_polyhedra_node_group,
@@ -596,6 +597,7 @@ __all__ = [
     "_enabled_pair_windows",
     "_enforce_uniform_structure_scale",
     "_ensure_fill_caps_socket",
+    "_ensure_haptic_shade_smooth",
     "_ensure_ortep_template",
     "_ensure_shade_smooth",
     "_ensure_structure_root_object",

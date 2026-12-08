@@ -378,6 +378,18 @@ class CGN_PT_bond_style(Panel):
                     text="Haptic Radius",
                     slider=True,
                 )
+                layout.prop(
+                    scene,
+                    "cgn_haptic_dash_length",
+                    text="Dash Length",
+                    slider=True,
+                )
+                layout.prop(
+                    scene,
+                    "cgn_haptic_dash_gap",
+                    text="Dash Gap",
+                    slider=True,
+                )
 
 
 class CGN_PT_polyhedra(Panel):

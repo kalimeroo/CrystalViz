@@ -9,18 +9,19 @@ drawn as a dotted bond from the metal atom to the ring's centre of gravity
 centre->ligand spokes of a coordination polyhedron.
 
 This suite covers the pure helper (``_haptic_bonds`` picks the metal and the
-centroid and the suppressed M-C pairs; ``_haptic_dot_segments`` tiles the line
-into long dots) and the end-to-end path on ``Ferrocene.cif``: the toggle
-gates the object, the ring's metal->ring-atom sigma bonds disappear while the
-haptic bond is shown, the dots' tube ends are capped in the geometry nodes
-(the shared bond group's Fill Caps input, on for the haptic modifier only),
-the radius updater rescales it without a rebuild, the dots borrow the normal
-bond colouring (single-colour style -> the bond colour, two-colour style ->
-the metal's element material) unless a custom Haptic Color overrides them in
-both styles, and the dots never leak into the spatial cache (so a later grow
-reclassifies without mistaking a dot for a metal-metal bond) while the
-suppressed M-C bonds stay in it (the hover overlay filters them against the
-stored mask).
+centroid and the suppressed M-C pairs; ``_haptic_edge_geometry`` emits one
+mesh edge per metal->centroid bond) and the end-to-end path on
+``Ferrocene.cif``: the toggle gates the object, the ring's metal->ring-atom
+sigma bonds disappear while the haptic bond is shown, the haptic Geometry-
+Nodes group instances the dotted cylinder run (the NGON caps are baked into
+the cylinder primitive, and the Dash Length / Dash Gap inputs follow the
+scene sliders), the radius updater rescales it without a rebuild, the dots
+borrow the normal bond colouring (single-colour style -> the bond colour,
+two-colour style -> the metal's element material) unless a custom Haptic
+Color overrides them in both styles, and the dots never leak into the
+spatial cache (so a later grow reclassifies without mistaking a dot for a
+metal-metal bond) while the suppressed M-C bonds stay in it (the hover
+overlay filters them against the stored mask).
 
 Run:
   blender --background --factory-startup --python test_chemdraw_haptic.py
@@ -200,37 +201,20 @@ bonds.append(("C0", "FE0"))
 haptic = haptic_of(elements, points, bonds)
 check("a sigma-bonded metal is not haptic", not haptic, str(len(haptic)))
 
-# ----------------------------------------------------------- _haptic_dot_segments
-# A 1 A line tiles into 2 dots of _HAPTIC_DASH_LENGTH with a
-# _HAPTIC_DASH_GAP between them and no trailing dot beyond the end.
-dots = crystalviz._haptic_dot_segments((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), "FE")
-check("1 A line -> 2 dots", len(dots) == 2, str(len(dots)))
-if len(dots) == 2:
-    check("first dot starts at the metal", near(dots[0][0], (0.0, 0.0, 0.0)))
-    check(
-        "dots are the dash length",
-        all(
-            near(dots[i][1], (dots[i][0][0] + crystalviz._HAPTIC_DASH_LENGTH, 0.0, 0.0))
-            for i in range(2)
-        ),
-    )
-    check(
-        "dots are separated by the gap",
-        abs(dots[1][0][0] - dots[0][1][0] - crystalviz._HAPTIC_DASH_GAP) < 1e-9,
-    )
-    check(
-        "dots are tagged with the metal element",
-        all(dot[2] == "FE" and dot[3] == "FE" and dot[4] == 1 for dot in dots),
-    )
-# A longer line tiles the whole run and ends with a truncated closing dot,
-# never one past the end.
-dots = crystalviz._haptic_dot_segments((0.0, 0.0, 0.0), (2.0, 0.0, 0.0), "FE")
-check("2 A line -> 4 dots", len(dots) == 4, str(len(dots)))
-check("full dots fill under the end", dots[-1][1][0] < 2.0, str(dots[-1][1]))
-dots = crystalviz._haptic_dot_segments((0.0, 0.0, 0.0), (1.6, 0.0, 0.0), "FE")
-check("1.6 A line -> 4 dots", len(dots) == 4, str(len(dots)))
-if len(dots) == 4:
-    check("last dot is truncated at the end", near(dots[-1][1], (1.6, 0.0, 0.0)))
+# ----------------------------------------------------------- _haptic_edge_geometry
+# The mesh carries one edge per stored metal->centroid pair; the haptic
+# Geometry-Nodes graph tiles each edge into dots at render time.
+vertices, edges = crystalviz._haptic_edge_geometry([[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), "FE", "C"]])
+check("one stored bond -> one mesh edge", len(vertices) == 2 and edges == [(0, 1)])
+vertices, edges = crystalviz._haptic_edge_geometry(
+    [
+        [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), "FE", "C"],
+        [(0.0, 1.0, 0.0), (2.0, 1.0, 0.0), "FE", "C"],
+    ]
+)
+check("two stored bonds -> two mesh edges", len(vertices) == 4 and len(edges) == 2)
+vertices, edges = crystalviz._haptic_edge_geometry([[(1.0, 1.0, 1.0), (1.0, 1.0, 1.0), "FE", "C"]])
+check("a degenerate zero-length bond draws no edge", not edges, str(len(edges)))
 
 # -------------------------------------------------------------- Ferrocene.cif
 scene = bpy.context.scene
@@ -269,12 +253,34 @@ if objects:
         not obj.get("cgn_pair"),
         str(obj.get("cgn_pair")),
     )
-    check("haptic object draws dots", len(obj.data.edges) > 0, str(len(obj.data.edges)))
+    check("haptic object draws dots", len(obj.data.edges) == 2, str(len(obj.data.edges)))
     check(
-        "haptic dots have filled caps in the geometry nodes",
-        modifier_input(obj, "Fill Caps") is True,
-        str(modifier_input(obj, "Fill Caps")),
+        "dash graph input follows the Dash Length slider",
+        abs(
+            modifier_input(obj, "Dash Length")
+            - scene.cgn_haptic_dash_length * crystalviz._DISPLAY_SCALE
+        )
+        < 1e-6,
+        str(modifier_input(obj, "Dash Length")),
     )
+    check(
+        "dash graph input follows the Dash Gap slider",
+        abs(modifier_input(obj, "Dash Gap") - scene.cgn_haptic_dash_gap * crystalviz._DISPLAY_SCALE)
+        < 1e-6,
+        str(modifier_input(obj, "Dash Gap")),
+    )
+    # The dash sliders are live modifier inputs: the update fires the style
+    # updater, which refreshes them without any mesh rewrite.
+    scene.cgn_haptic_dash_length = 0.5
+    scene.cgn_haptic_dash_gap = 0.75
+    check(
+        "dash sliders refresh the modifier inputs",
+        abs(modifier_input(obj, "Dash Length") - 0.5 * crystalviz._DISPLAY_SCALE) < 1e-6
+        and abs(modifier_input(obj, "Dash Gap") - 0.75 * crystalviz._DISPLAY_SCALE) < 1e-6,
+        f"{modifier_input(obj, 'Dash Length')}, {modifier_input(obj, 'Dash Gap')}",
+    )
+    scene.cgn_haptic_dash_length = crystalviz._HAPTIC_DASH_LENGTH
+    scene.cgn_haptic_dash_gap = crystalviz._HAPTIC_DASH_GAP
     try:
         pairs = json.loads(obj.get("cgn_haptic_bonds", "[]"))
     except (TypeError, ValueError):

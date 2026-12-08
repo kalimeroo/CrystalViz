@@ -6,6 +6,9 @@ from .blender.objects import _ensure_shade_smooth
 from .constants import (
     _DEFAULT_BOND_RADIUS,
     _DISPLAY_SCALE,
+    _HAPTIC_DASH_GAP,
+    _HAPTIC_DASH_LENGTH,
+    _NODE_GROUP_HAPTIC,
     _NODE_GROUP_POLYHEDRA,
     _UNIT_CELL_EDGE_THICKNESS,
 )
@@ -130,6 +133,100 @@ def _ensure_fill_caps_socket(node_group):
             group_in.outputs[fill_caps_in.identifier],
             curve_to_mesh.inputs["Fill Caps"],
         )
+
+
+def _make_haptic_node_group():
+    """Geometry-Nodes graph that dashes the dotted haptic bonds.
+
+    Each mesh edge of the haptic object is one metal->ring-centroid line; the
+    graph resamples it to a length-based dotted run, instances a capped
+    cylinder at every sample (``fill_type`` NGON bakes the caps into the
+    primitive, so no per-object Fill Caps plumbing is needed) and aligns each
+    cylinder with the curve tangent.  ``Dash Length`` / ``Dash Gap`` are live
+    modifier inputs in display units, so the dot pattern can be retuned
+    without rebuilding the mesh (``_update_haptic_bond_style`` just rewrites
+    the inputs).
+    """
+    from .ui.props import _apply_quality_settings
+
+    node_group = bpy.data.node_groups.get(_NODE_GROUP_HAPTIC)
+    if node_group is not None:
+        # Re-apply the scene's quality preset exactly like the other groups:
+        # the cylinder's vertex count follows the bond resolution.
+        _apply_quality_settings(getattr(bpy.context, "scene", None))
+        return node_group
+
+    node_group = bpy.data.node_groups.new(_NODE_GROUP_HAPTIC, "GeometryNodeTree")
+    geometry_in = node_group.interface.new_socket(
+        name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry"
+    )
+    radius_in = node_group.interface.new_socket(
+        name="Radius", in_out="INPUT", socket_type="NodeSocketFloat"
+    )
+    radius_in.default_value = _DEFAULT_BOND_RADIUS
+    material_in = node_group.interface.new_socket(
+        name="Material", in_out="INPUT", socket_type="NodeSocketMaterial"
+    )
+    dash_length_in = node_group.interface.new_socket(
+        name="Dash Length", in_out="INPUT", socket_type="NodeSocketFloat"
+    )
+    dash_length_in.default_value = _HAPTIC_DASH_LENGTH * _DISPLAY_SCALE
+    dash_gap_in = node_group.interface.new_socket(
+        name="Dash Gap", in_out="INPUT", socket_type="NodeSocketFloat"
+    )
+    dash_gap_in.default_value = _HAPTIC_DASH_GAP * _DISPLAY_SCALE
+    geometry_out = node_group.interface.new_socket(
+        name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry"
+    )
+
+    nodes = node_group.nodes
+    links = node_group.links
+    group_in = nodes.new("NodeGroupInput")
+    group_out = nodes.new("NodeGroupOutput")
+    mesh_to_curve = nodes.new("GeometryNodeMeshToCurve")
+    dash_step = nodes.new("ShaderNodeMath")
+    dash_step.operation = "ADD"
+    resample = nodes.new("GeometryNodeResampleCurve")
+    resample.inputs["Mode"].default_value = "Length"
+    tangent = nodes.new("GeometryNodeInputTangent")
+    align = nodes.new("FunctionNodeAlignEulerToVector")
+    align.axis = "Z"
+    cylinder = nodes.new("GeometryNodeMeshCylinder")
+    cylinder.fill_type = "NGON"
+    cylinder.inputs["Vertices"].default_value = 12
+    instance = nodes.new("GeometryNodeInstanceOnPoints")
+    realize = nodes.new("GeometryNodeRealizeInstances")
+    set_material = nodes.new("GeometryNodeSetMaterial")
+
+    group_in.location = (-1000, 0)
+    mesh_to_curve.location = (-800, 150)
+    dash_step.location = (-450, -250)
+    resample.location = (-600, 150)
+    tangent.location = (-450, 350)
+    align.location = (-250, 350)
+    cylinder.location = (-350, -150)
+    instance.location = (0, 100)
+    realize.location = (220, 100)
+    set_material.location = (420, 100)
+    group_out.location = (620, 100)
+
+    links.new(group_in.outputs[geometry_in.identifier], mesh_to_curve.inputs["Mesh"])
+    links.new(mesh_to_curve.outputs["Curve"], resample.inputs["Curve"])
+    links.new(group_in.outputs[dash_length_in.identifier], dash_step.inputs[0])
+    links.new(group_in.outputs[dash_gap_in.identifier], dash_step.inputs[1])
+    links.new(dash_step.outputs[0], resample.inputs["Length"])
+    links.new(tangent.outputs["Tangent"], align.inputs["Vector"])
+    links.new(align.outputs["Rotation"], instance.inputs["Rotation"])
+    links.new(resample.outputs["Curve"], instance.inputs["Points"])
+    links.new(group_in.outputs[radius_in.identifier], cylinder.inputs["Radius"])
+    links.new(group_in.outputs[dash_length_in.identifier], cylinder.inputs["Depth"])
+    links.new(cylinder.outputs["Mesh"], instance.inputs["Instance"])
+    links.new(instance.outputs["Instances"], realize.inputs["Geometry"])
+    links.new(realize.outputs["Geometry"], set_material.inputs["Geometry"])
+    links.new(group_in.outputs[material_in.identifier], set_material.inputs["Material"])
+    links.new(set_material.outputs["Geometry"], group_out.inputs[geometry_out.identifier])
+    _apply_quality_settings(getattr(bpy.context, "scene", None))
+    return node_group
 
 
 def _make_unit_cell_node_group():

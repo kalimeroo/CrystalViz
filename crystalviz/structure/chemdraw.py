@@ -11,8 +11,6 @@ from ..constants import (
     _CHEMDRAW_BOND_SPACING_DEFAULT,
     _CHEMDRAW_DASH_GAP,
     _CHEMDRAW_DASH_LENGTH,
-    _HAPTIC_DASH_GAP,
-    _HAPTIC_DASH_LENGTH,
     _display_point,
 )
 from .connectivity import _bond_edge_key, _bond_point_key
@@ -410,38 +408,6 @@ def _dashed_stroke(first, second, perpendicular, offset, element_a, element_b, b
         )
         position = stop + _CHEMDRAW_DASH_GAP
     return dashes
-
-
-def _haptic_dot_segments(first, second, element):
-    """Split a metal->ring-centroid line into a dotted run of short tubes.
-
-    Each dot is an ordinary order-1 segment, so the bond pipeline renders it
-    as its own little tube.  The dash is nearly as long as the gap
-    (``_HAPTIC_DASH_LENGTH`` / ``_HAPTIC_DASH_GAP``), so the line reads as a
-    clear dotted bond rather than the dense hatch of a delocalised stroke.
-    """
-    start = tuple(float(value) for value in first)
-    end = tuple(float(value) for value in second)
-    delta = tuple(end[axis] - start[axis] for axis in range(3))
-    length = math.sqrt(sum(value * value for value in delta))
-    if length <= 1e-8:
-        return [(start, end, element, element, 1)]
-    direction = tuple(value / length for value in delta)
-    dots = []
-    position = 0.0
-    while position < length:
-        stop = min(position + _HAPTIC_DASH_LENGTH, length)
-        dots.append(
-            (
-                tuple(start[axis] + direction[axis] * position for axis in range(3)),
-                tuple(start[axis] + direction[axis] * stop for axis in range(3)),
-                element,
-                element,
-                1,
-            )
-        )
-        position = stop + _HAPTIC_DASH_GAP
-    return dots
 
 
 def _haptic_bonds(segments, covalent_radii, bond_orders):

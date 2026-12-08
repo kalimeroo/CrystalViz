@@ -24,13 +24,15 @@ from ..constants import (
     _ELLIPSOID_BOND_VDW_FACTOR,
     _HAPTIC_BOND_COLOR_DEFAULT,
     _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
+    _HAPTIC_DASH_GAP,
+    _HAPTIC_DASH_LENGTH,
     _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
     _NODE_GROUP_BONDS,
     _WIRE_RADIUS_DEFAULT,
     _display_point,
 )
 from ..materials import _make_material
-from ..nodes import _make_node_group
+from ..nodes import _make_haptic_node_group, _make_node_group
 from .chemdraw import (
     _aromatic_torus_segments,
     _chemdraw_bond_orders,
@@ -39,7 +41,6 @@ from .chemdraw import (
     _classify_aromatic_rings,
     _color_half_segments,
     _haptic_bonds,
-    _haptic_dot_segments,
     _multiple_bond_plane_directions,
 )
 from .connectivity import (
@@ -794,24 +795,17 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
         # dotted bond from the haptic metal to the ring's centre of gravity,
         # and the ring's metal->ring-atom sigma bonds are suppressed (the mask
         # above).  Group every such bond into a single object so the scene
-        # does not spawn one CGN_Bonds_Haptic_<n> per ring; all dots share one
-        # bevel radius (the metal-ring-element bond radius scale) and one
-        # material that matches the normal bond style.
+        # does not spawn one CGN_Bonds_Haptic_<n> per ring; the haptic
+        # Geometry-Nodes group instances one dotted cylinder run per stored
+        # metal->centroid edge, all sharing one dash radius and one material
+        # that matches the normal bond style.
         entries = []
-        vertices = []
-        edges = []
         base_radii = []
         for metal, centroid, metal_element, ring_element, _hidden in haptic_bonds:
             entries.append([list(metal), list(centroid), metal_element, ring_element])
             vdw_a = vdw_by_element.get(metal_element, _DEFAULT_VDW_RADIUS)
             vdw_b = vdw_by_element.get(ring_element, _DEFAULT_VDW_RADIUS)
             base_radii.append(_bond_radius(vdw_a, vdw_b, model))
-            for first, second, _dot_element, _second_element, _order in _haptic_dot_segments(
-                metal, centroid, metal_element
-            ):
-                start = len(vertices)
-                vertices.extend((_display_point(first), _display_point(second)))
-                edges.append((start, start + 1))
         # One shared bevel radius: use the largest so no dot is under-drawn.
         haptic_base_bond_radius = max(base_radii)
         haptic_bond_radius = _haptic_displayed_radius(haptic_base_bond_radius, scene)
@@ -853,12 +847,17 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                 float(existing_haptic.get("cgn_haptic_base_bond_radius", 0.0)),
                 haptic_base_bond_radius,
             )
+            # The dash graph renders the stored edges, so the fold must rewrite
+            # them on the mesh before the style updater refreshes the modifier
+            # inputs (radius/materials/dashes never touch the mesh).
+            _rebuild_haptic_mesh(existing_haptic, [tuple(entry) for entry in known])
             try:
                 _update_haptic_bond_style(scene, bpy.context)
             except Exception:
                 traceback.print_exc()
         else:
             obj_name = "CGN_Bonds_Haptic"
+            vertices, edges = _haptic_edge_geometry(entries)
             mesh = bpy.data.meshes.new(f"{obj_name}_Edges")
             mesh.from_pydata(vertices, edges, [])
             mesh.update()
@@ -866,26 +865,24 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
             obj["cgn_role"] = "bonds"
             obj["cgn_haptic_bond"] = True
             # Store the raw metal->centroid pairs so the style updater can
-            # rebuild every dot in the single mesh from a radius change, and
+            # refresh the modifier inputs on a radius/colour/dash change, and
             # the display-space hidden metal->ring-atom pairs so the hover
             # overlay applies the same suppression reading the object (like
-            # the polyhedron centre keys).
+            # the polyhedron centre keys).  The dots themselves are instanced
+            # by the haptic node group at render time, never baked here.
             obj["cgn_haptic_bonds"] = json.dumps(entries)
             obj["cgn_haptic_hidden"] = _haptic_hidden_json(haptic_hidden_pairs)
             obj["cgn_haptic_base_bond_radius"] = haptic_base_bond_radius
             obj["cgn_base_radius"] = haptic_bond_radius
             _link_structure_object(root, obj)
             material = _haptic_bond_material(scene, entries)
-            # The dots are free-floating short tubes, unlike an order-1 bond
-            # whose ends hide inside the atoms: fill the caps so each dot reads
-            # as a closed bevel instead of an open straw (the shared bond node
-            # group defaults Fill Caps to False for every other bond).
             _add_geometry_nodes_modifier(
                 obj,
-                node_group,
+                _make_haptic_node_group(),
                 haptic_bond_radius,
                 material,
-                fill_caps=True,
+                dash_length=_haptic_dash_length(scene),
+                dash_gap=_haptic_dash_gap(scene),
             )
     root["cgn_bond_settings_signature"] = settings_signature
     if _BOND_SPATIAL_CACHE is not None and _BOND_SPATIAL_CACHE.get("root_id") == root_id:
@@ -1072,18 +1069,67 @@ def _haptic_hidden_keys(root):
     return keys
 
 
-def _update_haptic_bond_style(scene, context):
-    """Re-apply colour and radius to the single haptic-bond object.
+def _haptic_edge_geometry(entries):
+    """Mesh edges for the stored metal->centroid pairs, in display space.
 
-    The dotted metal->centroid bonds are baked as mesh edges (their geometry
-    only depends on the stored metal->centroid pairs), so a colour or radius
-    change never needs a full bond rebuild: the stored pairs are played back
-    into the mesh and the modifier inputs are refreshed, mirroring
-    ``_update_aromatic_torus_style``.
+    One edge per bond: the haptic Geometry-Nodes graph resamples every edge
+    into a dotted cylinder run at render time, so the stored mesh carries the
+    raw metal->ring-centroid line instead of the Python-baked dot tiling.  A
+    degenerate zero-length bond (metal and centroid coincident) is dropped,
+    mirroring the old ``_haptic_dot_segments`` guard.
+    """
+    vertices = []
+    edges = []
+    for metal, centroid, _metal_element, _ring_element in entries:
+        if all(
+            math.isclose(float(a), float(b), abs_tol=1e-9)
+            for a, b in zip(metal, centroid, strict=False)
+        ):
+            continue
+        start = len(vertices)
+        vertices.extend((_display_point(metal), _display_point(centroid)))
+        edges.append((start, start + 1))
+    return vertices, edges
+
+
+def _rebuild_haptic_mesh(obj, entries):
+    """Rewrite the haptic object's edges from the stored metal->centroid pairs.
+
+    Only the grow-fold path needs this: a full build creates the mesh from
+    ``_haptic_edge_geometry`` directly, and style updates never touch the mesh
+    (the dash graph renders the same edges with new modifier inputs).
+    """
+    vertices, edges = _haptic_edge_geometry(entries)
+    mesh = obj.data
+    mesh.clear_geometry()
+    mesh.from_pydata(vertices, edges, [])
+    mesh.update()
+
+
+def _haptic_dash_length(scene):
+    """Display units of one haptic dot for *scene*, from the Angstrom slider."""
+    return float(getattr(scene, "cgn_haptic_dash_length", _HAPTIC_DASH_LENGTH)) * _DISPLAY_SCALE
+
+
+def _haptic_dash_gap(scene):
+    """Display units of the haptic dot gap for *scene*, from the Angstrom slider."""
+    return float(getattr(scene, "cgn_haptic_dash_gap", _HAPTIC_DASH_GAP)) * _DISPLAY_SCALE
+
+
+def _update_haptic_bond_style(scene, context):
+    """Re-apply colour, radius and dash inputs to the haptic bond object.
+
+    The dotted metal->centroid bonds are instanced by the haptic Geometry-Nodes
+    graph (the mesh is one edge per bond), so a colour, radius or dash-length
+    change never needs a full bond rebuild or even a mesh rewrite: the stored
+    pairs are kept for the material choice and the hover mask, and only the
+    modifier inputs are refreshed, mirroring ``_update_aromatic_torus_style``.
     """
     root = _active_root(scene)
     if root is None:
         return
+    dash_length = _haptic_dash_length(scene)
+    dash_gap = _haptic_dash_gap(scene)
     for obj in root.objects:
         if not obj.get("cgn_haptic_bond"):
             continue
@@ -1094,31 +1140,6 @@ def _update_haptic_bond_style(scene, context):
             ]
         except (TypeError, ValueError, IndexError):
             continue
-        vertices = []
-        edges = []
-        for metal, centroid, metal_element, _ring_element in entries:
-            for (
-                first,
-                second,
-                _dot_element,
-                _second_element,
-                _order,
-            ) in _haptic_dot_segments(metal, centroid, metal_element):
-                start = len(vertices)
-                vertices.extend((_display_point(first), _display_point(second)))
-                edges.append((start, start + 1))
-        mesh = obj.data
-        if len(mesh.vertices) != len(vertices):
-            mesh.clear_geometry()
-            mesh.from_pydata(vertices, edges, [])
-        else:
-            for vertex, position in zip(mesh.vertices, vertices, strict=True):
-                vertex.co = position
-            if len(mesh.edges) != len(edges):
-                mesh.edges.clear()
-                for first, second in edges:
-                    mesh.edges.new((first, second))
-        mesh.update()
         radius = _haptic_displayed_radius(
             float(obj.get("cgn_haptic_base_bond_radius", 0.0)),
             scene,
@@ -1129,10 +1150,8 @@ def _update_haptic_bond_style(scene, context):
             if modifier.type == "NODES" and modifier.node_group is not None:
                 _set_modifier_input(modifier, modifier.node_group, "Radius", radius)
                 _set_modifier_input(modifier, modifier.node_group, "Material", material)
-                # Mirror the creation path: a style refresh never strips the
-                # dot caps (an object saved before this feature, or the fold
-                # path reusing an existing modifier, re-applies them here).
-                _set_modifier_input(modifier, modifier.node_group, "Fill Caps", True)
+                _set_modifier_input(modifier, modifier.node_group, "Dash Length", dash_length)
+                _set_modifier_input(modifier, modifier.node_group, "Dash Gap", dash_gap)
         obj.update_tag(refresh={"OBJECT", "DATA"})
     if context.view_layer is not None:
         context.view_layer.update()

@@ -184,6 +184,18 @@ _HAPTIC_DASH_LENGTH = 0.24
 _HAPTIC_DASH_GAP = 0.26
 
 
+# UI bounds of the haptic dash sliders, in Angstrom.  The defaults live in
+# ``_HAPTIC_DASH_LENGTH`` / ``_HAPTIC_DASH_GAP`` above (0.24 A dash barely
+# shorter than the 0.26 A gap, so the bond reads as a dotted line).
+_HAPTIC_DASH_LENGTH_MIN = 0.05
+
+_HAPTIC_DASH_LENGTH_MAX = 0.8
+
+_HAPTIC_DASH_GAP_MIN = 0.05
+
+_HAPTIC_DASH_GAP_MAX = 1.0
+
+
 _BOND_COLOR_DEFAULT = (0.16, 0.16, 0.18, 1.0)
 
 
@@ -286,6 +298,11 @@ _NODE_GROUP_ATOMS = "CGN_GN_AtomSpheres"
 
 
 _NODE_GROUP_BONDS = "CGN_GN_BondTubes"
+
+
+# Dotted haptic bonds: resamples each metal->centroid edge into an
+# arc-length dotted run of instanced capped cylinders.
+_NODE_GROUP_HAPTIC = "CGN_GN_HapticDash"
 
 
 _NODE_GROUP_ELLIPSOIDS = "CGN_GN_AtomEllipsoids_ORTEP"

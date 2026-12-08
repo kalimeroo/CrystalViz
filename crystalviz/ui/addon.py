@@ -21,6 +21,12 @@ from ..constants import (
     _ELEMENT_COLORS,
     _HAPTIC_BOND_COLOR_DEFAULT,
     _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
+    _HAPTIC_DASH_GAP,
+    _HAPTIC_DASH_GAP_MAX,
+    _HAPTIC_DASH_GAP_MIN,
+    _HAPTIC_DASH_LENGTH,
+    _HAPTIC_DASH_LENGTH_MAX,
+    _HAPTIC_DASH_LENGTH_MIN,
     _MODEL_ITEMS,
     _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
     _ORTEP_ELLIPSE_COLOR,
@@ -329,6 +335,24 @@ def register():
         default=_HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
         min=0.1,
         max=2.0,
+        precision=2,
+        update=_update_haptic_bond_style,
+    )
+    bpy.types.Scene.cgn_haptic_dash_length = FloatProperty(
+        name="Haptic Dash Length",
+        description="Length of each dot of the dotted haptic bonds, in Angstrom",
+        default=_HAPTIC_DASH_LENGTH,
+        min=_HAPTIC_DASH_LENGTH_MIN,
+        max=_HAPTIC_DASH_LENGTH_MAX,
+        precision=2,
+        update=_update_haptic_bond_style,
+    )
+    bpy.types.Scene.cgn_haptic_dash_gap = FloatProperty(
+        name="Haptic Dash Gap",
+        description="Gap between the dots of the dotted haptic bonds, in Angstrom",
+        default=_HAPTIC_DASH_GAP,
+        min=_HAPTIC_DASH_GAP_MIN,
+        max=_HAPTIC_DASH_GAP_MAX,
         precision=2,
         update=_update_haptic_bond_style,
     )

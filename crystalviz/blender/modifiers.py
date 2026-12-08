@@ -29,6 +29,8 @@ def _add_geometry_nodes_modifier(
     inner_material=None,
     ellipse_material=None,
     fill_caps=None,
+    dash_length=None,
+    dash_gap=None,
 ):
     modifier = obj.modifiers.new("Geometry Nodes", "NODES")
     modifier.node_group = node_group
@@ -44,3 +46,7 @@ def _add_geometry_nodes_modifier(
         _set_modifier_input(modifier, node_group, "Ellipse Material", ellipse_material)
     if fill_caps is not None:
         _set_modifier_input(modifier, node_group, "Fill Caps", fill_caps)
+    if dash_length is not None:
+        _set_modifier_input(modifier, node_group, "Dash Length", dash_length)
+    if dash_gap is not None:
+        _set_modifier_input(modifier, node_group, "Dash Gap", dash_gap)

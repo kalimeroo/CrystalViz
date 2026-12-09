@@ -30,10 +30,11 @@ import tempfile
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF_TEXT = """\
 data_pepqag_subset
@@ -111,8 +112,8 @@ def main():
     check("no question-labelled site survives the import", not marked, str(marked))
     check(
         "ASU holds only the first disorder component",
-        CrystalViz._structure_atom_count(root) == EXPECTED_ATOMS,
-        str(CrystalViz._structure_atom_count(root)),
+        crystalviz._structure_atom_count(root) == EXPECTED_ATOMS,
+        str(crystalviz._structure_atom_count(root)),
     )
     kept_labels = set(labels)
     check(
@@ -123,13 +124,13 @@ def main():
 
     # Fill (asymmetric unit) then bond, like the reported sequence.
     bpy.ops.cgn.fill_asu()
-    atoms = CrystalViz._structure_atoms(root)
-    CrystalViz._default_connectivity_pairs(scene, atoms)
-    CrystalViz._rebuild_bonds(scene)
+    atoms = crystalviz._structure_atoms(root)
+    crystalviz._default_connectivity_pairs(scene, atoms)
+    crystalviz._rebuild_bonds(scene)
     check("fill keeps the first disorder component", len(atoms) == EXPECTED_ATOMS, str(len(atoms)))
 
     root_id = root.get("cgn_instance_id", root.name)
-    segments = CrystalViz._drawn_segments_for(root_id)
+    segments = crystalviz._drawn_segments_for(root_id)
     check("the filled structure drew bonds", bool(segments), str(len(segments)))
 
     # "Keep All Disorder Components" (operator toggle): the same CIF keeps
@@ -145,7 +146,7 @@ def main():
         len(keep_labels) == 11 and kept_marked == {"S6?", "C35?", "H2?", "C32?", "H33?"},
         f"{len(keep_labels)} sites, marked={sorted(kept_marked)}",
     )
-    keep_atoms = CrystalViz._structure_atom_count(keep_root)
+    keep_atoms = crystalviz._structure_atom_count(keep_root)
     check(
         "keep_disorder ASU holds all 11 components",
         keep_atoms == 11,
@@ -168,11 +169,11 @@ def main():
     )
     check(
         "ASU holds only the unmarked atom",
-        CrystalViz._structure_atom_count(lone_root) == EXPECTED_LONE_ATOMS,
-        str(CrystalViz._structure_atom_count(lone_root)),
+        crystalviz._structure_atom_count(lone_root) == EXPECTED_LONE_ATOMS,
+        str(crystalviz._structure_atom_count(lone_root)),
     )
 
-    CrystalViz.unregister()
+    crystalviz.unregister()
     print()
     print("TOTAL FAILURES:", len(FAILURES))
     print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

@@ -16,9 +16,8 @@ import sys
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import _env  # noqa: F401  (puts a gemmi build on sys.path)
 
-sys.path.insert(0, _env.REPO_DIR)  # so `import gemmi_worker` resolves
+sys.path.insert(0, _env.PACKAGE_DIR)  # so `import gemmi_worker` resolves
 import gemmi
-
 import gemmi_worker as gw
 
 CIF = _env.CIF_DIR

@@ -30,10 +30,11 @@ if not os.path.exists(BLEND):
 
 bpy.ops.wm.open_mainfile(filepath=BLEND)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 scene = bpy.context.scene
 root = bpy.data.collections.get(scene.cgn_active_structure)

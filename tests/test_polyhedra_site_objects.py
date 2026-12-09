@@ -18,10 +18,11 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -35,7 +36,7 @@ def check(name, cond, detail=""):
 
 def geometry_mesh(obj):
     """Geometry-bearing mesh: the prototype under GN, the baked mesh otherwise."""
-    prototype = CrystalViz._polyhedron_prototype_for(obj)
+    prototype = crystalviz._polyhedron_prototype_for(obj)
     if prototype is not None:
         return prototype.data
     return obj.data
@@ -53,11 +54,11 @@ def render_mesh(obj):
 scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-atoms0 = CrystalViz._structure_atoms(root)
-CrystalViz._default_connectivity_pairs(scene, atoms0)
+atoms0 = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms0)
 bpy.ops.cgn.grow_further()
 bpy.ops.cgn.grow_further()
-atoms2 = CrystalViz._structure_atoms(root)
+atoms2 = crystalviz._structure_atoms(root)
 ag_images = [a for a in atoms2 if str(a.get("element", "X")).upper() == "AG"]
 
 scene.cgn_polyhedron_settings.element = "AG"
@@ -92,7 +93,7 @@ for obj in polys:
     # Size per image: vertices belonging to one image lie within ~0.5 BU of
     # that image's centre.  The old 10x-shrink bug produced ~0.05 BU.
     centers = [
-        Vector(CrystalViz._display_point(a["cart"]))
+        Vector(crystalviz._display_point(a["cart"]))
         for a in qualifying[int(obj.get("cgn_p1_index", -1))]
     ]
     for center in centers:
@@ -131,7 +132,7 @@ for candidate in scene.cgn_polyhedron_styles:
         style = candidate
         break
 if style is None:
-    style = CrystalViz._polyhedron_style(scene, "AG", site_label0)
+    style = crystalviz._polyhedron_style(scene, "AG", site_label0)
 old_width = float(obj0.get("cgn_poly_edge_width", 0.0))
 geometry_before = geometry_mesh(obj0)
 old_verts = len(geometry_before.vertices)
@@ -177,9 +178,9 @@ check(
 )
 
 # 6. Delete path: remove a centre atom and remap polyhedra
-atoms_before = CrystalViz._structure_atoms(root)
+atoms_before = crystalviz._structure_atoms(root)
 removed = 0
-CrystalViz._remap_polyhedra(root, [removed], atoms_before, scene)
+crystalviz._remap_polyhedra(root, [removed], atoms_before, scene)
 polys_after_delete = [o for o in root.objects if o.get("cgn_role") == "polyhedron"]
 check(
     "remap after delete keeps one object per surviving site",
@@ -187,7 +188,7 @@ check(
     f"{len(polys_after_delete)} objects",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 check("unregister OK", True)
 
 print()

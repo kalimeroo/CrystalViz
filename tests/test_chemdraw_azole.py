@@ -28,10 +28,11 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 FAILURES = []
 
@@ -66,7 +67,7 @@ def tori(root):
 
 def display(point):
     """Angstrom point -> Blender display point."""
-    return tuple(float(value) * CrystalViz._DISPLAY_SCALE for value in point)
+    return tuple(float(value) * crystalviz._DISPLAY_SCALE for value in point)
 
 
 def ring_points(count, radius=1.2):
@@ -94,11 +95,11 @@ def classify(elements, points, bonds):
             )
         )
     radii = {
-        CrystalViz._bond_point_key(display(point)): RADII[elements[label]]
+        crystalviz._bond_point_key(display(point)): RADII[elements[label]]
         for label, point in points.items()
     }
-    orders = CrystalViz._chemdraw_bond_orders(segments, radii)
-    aromatic_edges, aromatic = CrystalViz._classify_aromatic_rings(segments, radii, orders)
+    orders = crystalviz._chemdraw_bond_orders(segments, radii)
+    aromatic_edges, aromatic = crystalviz._classify_aromatic_rings(segments, radii, orders)
     return orders, aromatic_edges, aromatic
 
 
@@ -117,8 +118,8 @@ AROMATIC_CIF = _env.cif("aromatic.cif")
 def check_triazole_fixture():
     bpy.ops.cgn.import_cif(filepath=AROMATIC_CIF)
     root = bpy.data.collections.get(scene.cgn_active_structure)
-    CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
-    CrystalViz._rebuild_bonds(scene)
+    crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+    crystalviz._rebuild_bonds(scene)
 
     # The triazole ring N1/N2/C2/N3/C3 has no torus: its two ring C=N bonds
     # (N2=C3 and N3=C2) are drawn as ordinary double strokes, 2 segments each.
@@ -169,8 +170,8 @@ def rebuild(name):
     bpy.ops.cgn.import_cif(filepath=_env.cif(name))
     bpy.ops.cgn.fill_cell()
     root = bpy.data.collections.get(scene.cgn_active_structure)
-    CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
-    CrystalViz._rebuild_bonds(scene)
+    crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+    crystalviz._rebuild_bonds(scene)
     return root
 
 
@@ -279,8 +280,8 @@ check("Cp keeps a torus", len(aromatic) == 1, str(len(aromatic)))
 scene.cgn_connectivity_pairs.clear()
 bpy.ops.cgn.import_cif(filepath=_env.cif("Ferrocene.cif"))
 root = bpy.data.collections.get(scene.cgn_active_structure)
-CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
-CrystalViz._rebuild_bonds(scene)
+crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+crystalviz._rebuild_bonds(scene)
 
 aromatic_objects = tori(root)
 check("ferrocene draws one aromatic object", len(aromatic_objects) == 1, str(len(aromatic_objects)))

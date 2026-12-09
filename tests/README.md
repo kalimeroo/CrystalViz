@@ -70,7 +70,7 @@ for a first run.
 
 ## Current status
 
-`pwsh tests/run_all.ps1` → 64/64 pass.
+`pwsh tests/run_all.ps1` → 69/69 pass.
 
 - `test_chemistry.py` covers the pure-Python perception module (`chemistry.py`,
   standard library only — it also runs under plain `python tests/test_chemistry.py`,
@@ -236,7 +236,14 @@ for a first run.
   carbon. The loader now reads the calc flag from the CIF block (gemmi exposes
   no `calc_flag` on its sites) and drops those sites plus any explicit zero
   occupancy: 88 P1 sites / 22 ASU atoms, 44 C + 4 Fe + 4 N + 36 H, no `Cg`
-  label. A CIF without the tag (Nitrobenzene) skips nothing.
+  label. A CIF without the tag (Nitrobenzene) skips nothing.  It also pins the
+  per-site positional esds (`_atom_site_fract_{x,y,z}_esd`): a label whose
+  three values are finite keeps a `frac_esd` on every image of its site, a `?`
+  row is dropped, and a ragged esd loop (a different row count than the atom
+  table) is read as nothing rather than guessed.  The bond-length standard
+  uncertainty `_bond_length_esd` (sin²-of-the-gradient propagation of
+  `d = |M·Δr|`) is pinned against a hand-computed orthogonal-cell case and
+  returns `None` when either site lacks an esd or the bond has zero length.
 
 - `test_grow_fill_noadd_bonds.py` pins that Fill ASU → Grow bonds the initial
   atoms even when grow adds no shell — small finite molecules (Ferrocene.cif,
@@ -295,6 +302,17 @@ for a first run.
   pins that a grow right after a fill builds the bonds among the _initial_
   atoms as well as those to the new atoms (the grow path falls back from
   append-only to a full build when the structure has no bonds to preserve).
+
+- `test_fill_symmetry_labels.py` pins the hover-label format across the fill
+  modes: an import and a Fill Asymmetric Unit redraw the base site set, so
+  every label stays plain (`Ti1`), while a Fill Unit-Cell / Pack Unit-cells
+  creates nothing but symmetry images, so every atom carries its generating
+  symmetry position (`O1(-x, -y, -z+1)`) — and the fill stores
+  `cgn_initial_count` 0 for cell/pack modes so the later `_structure_atoms`
+  read the hover overlay uses keeps the coded labels.  It also pins that a
+  grow right after a cell fill labels the fresh shell too (the grow path's
+  per-shell materialisation labels every popped atom regardless of the base
+  count).
 
 - `test_polyhedra_bond_visibility.py` pins the "Hide Bonds Inside Polyhedra"
   option (scene boolean `cgn_hide_polyhedron_bonds`): the centre→ligand bonds
@@ -415,6 +433,33 @@ for a first run.
   general-position-anchor rejection (the false positive that used to swallow
   the Ca.cif solvent region), and both suites share the fixture in
   `tests/_symmetry_disorder_fixture.py`.
+- `test_structure_root.py` pins the structure root Empty: an import creates one
+  `CGN_Structure_Root` Empty in the structure collection and every displayed
+  object hangs on it with an identity parent inverse; translating, rotating and
+  uniformly scaling it moves the atoms, the view centre (`_structure_view_center`)
+  and the polyhedron scaffolds with it, while the polyhedron prototypes stay
+  unparented; the panel's single scale factor writes X = Y = Z (a non-uniform
+  scale is snapped to the mean by `_enforce_uniform_structure_scale`); **Reset
+  Transform** restores the imported placement; a Fill rebuild and a Grow keep
+  the same Empty, its transform and the parenting of the recreated objects; and
+  the View projections follow the Empty's rotation (along **a** stays on the
+  rotated a axis) and re-centre on the transformed structure.
+
+- `test_center_cog.py` pins **Centre on Centre of Gravity**
+  (`cgn.center_structure_cog`, in the Structure Transform panel). The operator
+  never moves the atoms: the mean of the displayed atom cart positions
+  (Ångström) is stored as `cgn_origin_offset` on the structure collection and
+  every displayed object is re-homed by `-display_point(offset)` through its
+  location at the single `_link_structure_object` seam, so the controller
+  Empty's pivot (the gizmo, which the identity parent inverse welds the
+  children to) sits on the centre of gravity. The suite checks a fresh import
+  has no offset and unshifted locations, that centring stores the mean cart and
+  re-homes every object while the Empty itself stays put, that the gizmo pivot
+  lands on the COG and `_structure_view_center` matches the re-homed drawing,
+  that Fill and Grow rebuilds keep the stored offset and re-hom the recreated
+  objects, and that **Reset Transform** clears the offset and every object
+  location.
+
 - `test_view_projection.py` pins the View sub-panel's `cgn.view_along`
   operator: it points the 3D viewport down a crystallographic direction and
   snaps it to orthographic projection (always). On `multiple_bonds.cif` the
@@ -432,6 +477,48 @@ for a first run.
   exact in both), each
   projection re-centres the viewport on the structure, and zero [0 0 0]
   direction / (0 0 0) plane are rejected without moving the view.
+
+- `test_package_layout.py` (runnable in plain CPython) pins the package split:
+  the facade (`crystalviz/__init__.py`) re-exports the union of the split
+  modules' top-level names with a sorted `__all__`, the runtime-rebound caches
+  (`_STRUCTURE_CACHE`, `_BOND_SPATIAL_CACHE`, `_POLY_SEARCH_CACHE`,
+  `_APPLYING_QUALITY`, plus the two `labels.py` state names `_LABELS_HANDLE` and
+  `_LABELS_CACHE`) and the `_clear_*_cache` helpers are never facade members,
+  `bl_info`/`register`/`unregister` are present, the bpy-free cores
+  (`chemistry.py`, `gemmi_worker.py`) import no `bpy`, each re-exported object
+  keeps its defining module (`__module__`), and every committed `dist/*.zip`
+  ships exactly the package walk + root files + one wheel (byte-for-byte equal
+  to a fresh build from `build_extension.py`).
+
+- `test_display_labels.py` pins the **Display labels** checkbox in the
+  CrystalViz panel (scene boolean `cgn_display_labels`): the property is
+  registered off by default, and toggling it registers/removes the single
+  `WindowManager.draw_cursor_add` handler (idempotent re-toggle, fresh handler
+  on re-enable, and `unregister()` tears the handler and the property down
+  while a re-register reinstates them — the handler is passive, so autosave
+  and the grow/delete selection modals are unaffected).  It also pins the pure
+  picking core `_hover_text` (no Blender data): the frontmost visible atom
+  within the pixel radius wins, the label formats round-trip (`label` verbatim
+  for grown instances, `source_label` for the initial import, element as the
+  last resort), a hidden element is never picked, equal-pixel atoms resolve by
+  depth, behind-the-camera homogeneous rows (`w <= 0`) are filtered before the
+  pick, and an empty projection yields no label.  The same checkbox doubles as
+  the **bond-length hover**: with no atom under the cursor the nearest bond
+  within the pixel radius is named `ElA–ElB <length> Å`, the length in IUCr
+  notation with its propagated positional esd when the CIF publishes one
+  (`1.430(3)`) and bare at three decimals otherwise (`1.430`) — the esd
+  formatter, the element-sorted label text, the vectorised-vs-scalar esd
+  cross-check, the pure `_bond_hover_text` pick (off-region segments never
+  pick, coincident strokes resolve by depth) and a mesh-fallback end-to-end
+  (bond objects built headless, `_BOND_SPATIAL_CACHE` nulled, segments and
+  labels recovered from the meshes, atom hover still winning over a bond).
+  A stale-cache regression pins the fill→regrow repair: the label cache is
+  keyed on the spatial cache's identity as well as the structure revision,
+  because a fill clears the bonds and bumps the revision while a regrow that
+  adds no new atoms rebuilds the bond objects without a revision bump — so
+  the freshly drawn bonds must still refresh the label cache under the old
+  key (before, that state hid every bond label until the checkbox was
+  re-toggled, which cleared `_LABELS_CACHE`).
 
 ## Ordered suites
 

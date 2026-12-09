@@ -17,11 +17,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 PAIRS = (("Ti", "O", 0.1, 3.0), ("O", "O", 0.5, 3.0))
@@ -58,7 +59,7 @@ def atom_count(root):
 
 def import_fresh(name="Brookite.cif", chemdraw=False):
     scene = bpy.context.scene
-    CrystalViz._cancel_all_debounce()
+    crystalviz._cancel_all_debounce()
     scene.cgn_model = "BALL_STICK"
     scene.cgn_chemdraw = chemdraw
     scene.cgn_connectivity_pairs.clear()
@@ -74,7 +75,7 @@ def import_fresh(name="Brookite.cif", chemdraw=False):
             pair.max_distance = high
     # Imports build no bonds either, so build the pre-fill baseline explicitly.
     root = bpy.data.collections.get(scene.cgn_active_structure)
-    CrystalViz._bond_objects(root, CrystalViz._structure_atoms(root), scene.cgn_connectivity_pairs)
+    crystalviz._bond_objects(root, crystalviz._structure_atoms(root), scene.cgn_connectivity_pairs)
     bpy.context.view_layer.update()
     return bpy.data.collections.get(scene.cgn_active_structure)
 
@@ -123,9 +124,9 @@ for mode in ("ASU", "CELL", "PACK"):
         )
 
     # Bonds can be rebuilt afterwards, through the call grow/polyhedra use.
-    CrystalViz._bond_objects(
+    crystalviz._bond_objects(
         root,
-        CrystalViz._structure_atoms(root),
+        crystalviz._structure_atoms(root),
         bpy.context.scene.cgn_connectivity_pairs,
     )
     bpy.context.view_layer.update()
@@ -141,9 +142,9 @@ root = import_fresh()
 run_fill("CELL")
 bpy.context.view_layer.update()
 root = bpy.data.collections.get(bpy.context.scene.cgn_active_structure)
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
-    CrystalViz._structure_atoms(root),
+    crystalviz._structure_atoms(root),
     bpy.context.scene.cgn_connectivity_pairs,
 )
 bpy.context.view_layer.update()
@@ -205,10 +206,10 @@ root = import_fresh()
 run_fill("CELL")
 bpy.context.view_layer.update()
 root = bpy.data.collections.get(bpy.context.scene.cgn_active_structure)
-initial_atoms = CrystalViz._structure_atoms(root)
+initial_atoms = crystalviz._structure_atoms(root)
 initial_count = len(initial_atoms)
 initial_points = [
-    tuple(float(value) for value in CrystalViz._display_point(atom["cart"]))
+    tuple(float(value) for value in crystalviz._display_point(atom["cart"]))
     for atom in initial_atoms
 ]
 
@@ -229,7 +230,7 @@ root["cgn_selected_indices"] = json.dumps(list(range(min(3, initial_count))))
 bpy.ops.cgn.grow_further("INVOKE_DEFAULT", all_atoms=False)
 bpy.context.view_layer.update()
 root = bpy.data.collections.get(bpy.context.scene.cgn_active_structure)
-grown_atoms = CrystalViz._structure_atoms(root)
+grown_atoms = crystalviz._structure_atoms(root)
 check(
     "grow-after-fill: the structure grew",
     len(grown_atoms) > initial_count,
@@ -267,7 +268,7 @@ check(
     f"initial–new={len(initial_new)}",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

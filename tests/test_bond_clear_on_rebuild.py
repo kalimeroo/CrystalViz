@@ -15,11 +15,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 PAIRS = (("Ti", "O", 0.1, 3.0), ("O", "O", 0.5, 3.0))
@@ -45,7 +46,7 @@ def atom_vertices(root):
 def setup_grown():
     """Import, fill the unit cell, then grow: the user's starting state."""
     scene = bpy.context.scene
-    CrystalViz._cancel_all_debounce()
+    crystalviz._cancel_all_debounce()
     scene.cgn_model = "BALL_STICK"
     scene.cgn_chemdraw = False
     scene.cgn_connectivity_pairs.clear()
@@ -69,7 +70,7 @@ def setup_grown():
 def delete_all_but_first(root):
     """Replay exactly what ``CGN_OT_delete_atoms._confirm`` does."""
     scene = bpy.context.scene
-    sites, instances, cell_matrix, initial_count = CrystalViz._structure_tables(root)
+    sites, instances, cell_matrix, initial_count = crystalviz._structure_tables(root)
     atom_count = len(instances) // 4
     removed = list(range(1, atom_count))
     removed_offsets = {index * 4 for index in removed}
@@ -89,13 +90,13 @@ def delete_all_but_first(root):
     ]
     removed_below_initial = sum(1 for index in removed if index < initial_count)
     new_initial_count = max(0, initial_count - removed_below_initial)
-    atoms = CrystalViz._materialize_atoms(sites, cell_matrix, new_instances, new_initial_count)
-    CrystalViz._set_instances(root, new_instances)
+    atoms = crystalviz._materialize_atoms(sites, cell_matrix, new_instances, new_initial_count)
+    crystalviz._set_instances(root, new_instances)
     root["cgn_initial_count"] = new_initial_count
-    CrystalViz._rebuild_atom_objects(root, atoms)
-    CrystalViz._update_growth_selection(root, atoms, [])
-    CrystalViz._remap_polyhedra(root, removed, atoms, scene, removed_quads)
-    CrystalViz._bond_objects(root, atoms, scene.cgn_connectivity_pairs)
+    crystalviz._rebuild_atom_objects(root, atoms)
+    crystalviz._update_growth_selection(root, atoms, [])
+    crystalviz._remap_polyhedra(root, removed, atoms, scene, removed_quads)
+    crystalviz._bond_objects(root, atoms, scene.cgn_connectivity_pairs)
     bpy.context.view_layer.update()
     return atoms
 
@@ -114,26 +115,26 @@ check(
     "A: exactly one atom remains",
     len(remaining) == 1
     and atom_vertices(root) == 1
-    and CrystalViz._structure_atom_count(root) == 1,
-    f"atoms={CrystalViz._structure_atom_count(root)} vertices={atom_vertices(root)}",
+    and crystalviz._structure_atom_count(root) == 1,
+    f"atoms={crystalviz._structure_atom_count(root)} vertices={atom_vertices(root)}",
 )
 check("A: no bond object survives", not bond_objects(root), f"bonds={len(bond_objects(root))}")
 
 # ---- B: the rebuild primitive drops bonds for 0/1 atoms ------------------
 print("\n=== B: a rebuild with fewer than two atoms clears bonds ===")
 root = setup_grown()
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 check(
     "B control: bonds exist before the rebuild",
     len(bond_objects(root)) > 0,
     f"bonds={len(bond_objects(root))}",
 )
-CrystalViz._bond_objects(root, atoms[:1], bpy.context.scene.cgn_connectivity_pairs)
+crystalviz._bond_objects(root, atoms[:1], bpy.context.scene.cgn_connectivity_pairs)
 check(
     "B: one atom leaves no bond object", not bond_objects(root), f"bonds={len(bond_objects(root))}"
 )
 root = setup_grown()
-CrystalViz._bond_objects(root, [], bpy.context.scene.cgn_connectivity_pairs)
+crystalviz._bond_objects(root, [], bpy.context.scene.cgn_connectivity_pairs)
 check(
     "B: an empty structure leaves no bond object",
     not bond_objects(root),
@@ -150,9 +151,9 @@ check(
 )
 for pair in bpy.context.scene.cgn_connectivity_pairs:
     pair.enabled = False
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
-    CrystalViz._structure_atoms(root),
+    crystalviz._structure_atoms(root),
     bpy.context.scene.cgn_connectivity_pairs,
 )
 check(
@@ -167,9 +168,9 @@ root = setup_grown()
 for pair in bpy.context.scene.cgn_connectivity_pairs:
     pair.enabled = True
     pair.max_distance = 0.0
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
-    CrystalViz._structure_atoms(root),
+    crystalviz._structure_atoms(root),
     bpy.context.scene.cgn_connectivity_pairs,
 )
 check(
@@ -203,11 +204,11 @@ root = setup_grown()
 before = len(bond_objects(root))
 for pair in bpy.context.scene.cgn_connectivity_pairs:
     pair.enabled = False
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
-    CrystalViz._structure_atoms(root),
+    crystalviz._structure_atoms(root),
     bpy.context.scene.cgn_connectivity_pairs,
-    start_index=CrystalViz._structure_atom_count(root),
+    start_index=crystalviz._structure_atom_count(root),
     append_only=True,
 )
 check(
@@ -216,7 +217,7 @@ check(
     f"{before} -> {len(bond_objects(root))}",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

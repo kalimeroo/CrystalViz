@@ -5,22 +5,23 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 
 scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-atoms0 = CrystalViz._structure_atoms(root)
-CrystalViz._default_connectivity_pairs(scene, atoms0)
+atoms0 = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms0)
 
 bpy.ops.cgn.grow_further()
 bpy.ops.cgn.grow_further()
-atoms2 = CrystalViz._structure_atoms(root)
+atoms2 = crystalviz._structure_atoms(root)
 
 # Replicate the grouping logic from _build_polyhedra_objects
 ag_indices = [i for i, a in enumerate(atoms2) if str(a.get("element", "X")).upper() == "AG"]
@@ -46,7 +47,7 @@ for p1, centers in sorted(site_groups.items()):
         print(f"    center {c}: translation={trans}")
 
 # Check which sites qualify (4+ ligands)
-search = CrystalViz._polyhedron_search(root, scene)
+search = crystalviz._polyhedron_search(root, scene)
 for p1, _centers in sorted(site_groups.items()):
     rep = site_rep[p1]
     rep_atom = atoms2[rep]
@@ -55,4 +56,4 @@ for p1, _centers in sorted(site_groups.items()):
     verdict = "QUALIFIES" if len(ligands) >= 4 else "SKIP"
     print(f"  P1={p1}: {len(ligands)} ligands (need 4+) -> {verdict}")
 
-CrystalViz.unregister()
+crystalviz.unregister()

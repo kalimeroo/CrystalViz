@@ -4,6 +4,7 @@ Run with a Python that has gemmi installed:
     python test_gemmi_worker.py
 """
 
+import importlib.util
 import math
 import os
 import sys
@@ -11,11 +12,16 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (puts a gemmi build on sys.path)
-import _symmetry_disorder_fixture as _fixture
+import _env  # noqa: E402  (puts a gemmi build on sys.path)
+import _symmetry_disorder_fixture as _fixture  # noqa: E402
 
-sys.path.insert(0, _env.REPO_DIR)
-import gemmi_worker as gw
+# gemmi_worker.py is bpy-free by contract: load it from the package directory
+# rather than importing the package, whose __init__ needs bpy.
+_spec = importlib.util.spec_from_file_location(
+    "gemmi_worker", os.path.join(_env.PACKAGE_DIR, "gemmi_worker.py")
+)
+gw = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(gw)
 
 EXAMPLES = _env.CIF_DIR
 CIFS = {
@@ -851,6 +857,408 @@ class TestSymmetryDisorder(unittest.TestCase):
         self.assertEqual(result["dropped_disorder"], 0)
         self.assertEqual(len(result["sites"]), 16)
         self.assertEqual(len([site for site in result["sites"] if site["label"] == "K1"]), 4)
+
+
+class TestPositionalEsds(unittest.TestCase):
+    """Per-site positional esds: read from the CIF, kept on the sites, and
+    propagated into a bond-length standard uncertainty."""
+
+    @staticmethod
+    def _load(rows, cell=(10.0, 10.0, 10.0)):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "positional_esds.cif")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(_esd_cif(rows, cell))
+            return gw.load_structure(path)
+
+    def test_positional_esds_read_per_label(self):
+        result = self._load(
+            [
+                ("C1", "C", 0.123, 0.234, 0.345, [0.001, 0.002, 0.003]),
+                ("H1", "H", 0.555, 0.666, 0.777, [0.010, 0.011, 0.012]),
+            ]
+        )
+        by_label = {site["label"]: site for site in result["sites"]}
+        self.assertEqual(by_label["C1"]["frac_esd"], [0.001, 0.002, 0.003])
+        self.assertEqual(by_label["H1"]["frac_esd"], [0.010, 0.011, 0.012])
+
+    def test_non_numeric_esd_row_is_omitted(self):
+        # A '?' esd triplet must not poison the loop: the label keeps no
+        # frac_esd key at all (and the following row is still read).
+        result = self._load(
+            [
+                ("C1", "C", 0.123, 0.234, 0.345, [0.001, 0.002, 0.003]),
+                ("O1", "O", 0.400, 0.500, 0.600, ["?", "?", "?"]),
+                ("N1", "N", 0.700, 0.800, 0.900, [0.004, 0.005, 0.006]),
+            ]
+        )
+        by_label = {site["label"]: site for site in result["sites"]}
+        self.assertEqual(by_label["C1"]["frac_esd"], [0.001, 0.002, 0.003])
+        self.assertNotIn("frac_esd", by_label["O1"])
+        self.assertEqual(by_label["N1"]["frac_esd"], [0.004, 0.005, 0.006])
+
+    def test_ragged_esd_loop_reads_nothing(self):
+        # The esd columns live in their own loop (keyed by a different label
+        # column, a different row count than the atom table): without a
+        # matching per-label row the module must not guess, so no site
+        # carries an esd.
+        lines = (
+            "data_positional_esds\n"
+            "_cell_length_a 10.0\n_cell_length_b 10.0\n_cell_length_c 10.0\n"
+            "_cell_angle_alpha 90.0\n_cell_angle_beta 90.0\n_cell_angle_gamma 90.0\n"
+            "_symmetry_space_group_name_H-M 'P 1'\n"
+            "loop_\n"
+            "_atom_site_label\n_atom_site_type_symbol\n"
+            "_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n"
+            "_atom_site_occupancy\n"
+            "  C1 C 0.123 0.234 0.345 1.0\n"
+            "  O1 O 0.400 0.500 0.600 1.0\n"
+            "loop_\n"
+            "_atom_site_id\n"
+            "_atom_site_fract_x_esd\n_atom_site_fract_y_esd\n_atom_site_fract_z_esd\n"
+            "  S1 0.001 0.002 0.003\n"
+        )
+        import gemmi
+
+        block = gemmi.cif.read_string(lines).sole_block()
+        self.assertEqual(gw._site_positional_esds(block), {})
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "ragged.cif")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(lines)
+            result = gw.load_structure(path)
+        for site in result["sites"]:
+            self.assertNotIn("frac_esd", site)
+
+    def test_esd_missing_entirely(self):
+        result = gw.load_structure(os.path.join(EXAMPLES, "Brookite.cif"))
+        for site in result["sites"]:
+            self.assertNotIn("frac_esd", site)
+
+    def test_bond_length_esd_matches_direct_propagation(self):
+        # Orthogonal 10 A cell: the column-major cell matrix is 10·I, so
+        # d = 10·|Δr| and the sensitivity of d to a fractional axis is
+        # 10·Δr_axis / d.
+        cell_matrix = [10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0]
+        frac_a = (0.0, 0.0, 0.0)
+        frac_b = (0.100, 0.050, 0.0)
+        esd_a = (0.001, 0.002, 0.003)
+        esd_b = (0.0004, 0.0005, 0.0006)
+        result = gw._bond_length_esd(frac_a, esd_a, frac_b, esd_b, cell_matrix)
+        # gemmi's own orthogonalization of the matching 6-parameter cell is the
+        # same diagonal (up to cos(90°) floating-point noise).
+        loaded = self._load([("C1", "C", 0.123, 0.234, 0.345, [0.001, 0.002, 0.003])])
+        for axis in range(3):
+            self.assertAlmostEqual(loaded["cell_matrix"][3 * axis + axis], 10.0, places=10)
+        delta = tuple(frac_b[axis] - frac_a[axis] for axis in range(3))
+        cart = tuple(10.0 * delta[axis] for axis in range(3))
+        distance = math.sqrt(sum(value * value for value in cart))
+        gradient = tuple(10.0 * cart[axis] / distance for axis in range(3))
+        variance = sum(
+            gradient[axis] ** 2 * (esd_a[axis] ** 2 + esd_b[axis] ** 2) for axis in range(3)
+        )
+        self.assertAlmostEqual(result, math.sqrt(variance), places=12)
+
+    def test_bond_length_esd_requires_both_sites(self):
+        cell_matrix = [10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0]
+        esds = [0.001, 0.002, 0.003]
+        self.assertIsNone(
+            gw._bond_length_esd((0.0, 0.0, 0.0), None, (0.1, 0.0, 0.0), esds, cell_matrix)
+        )
+        self.assertIsNone(
+            gw._bond_length_esd((0.0, 0.0, 0.0), esds, (0.1, 0.0, 0.0), None, cell_matrix)
+        )
+        # The length of a bond between two images of the same atom is zero.
+        self.assertIsNone(
+            gw._bond_length_esd((0.1, 0.2, 0.3), esds, (0.1, 0.2, 0.3), esds, cell_matrix)
+        )
+
+
+class TestGeomBondEsds(unittest.TestCase):
+    """Published ``_geom_bond`` standard uncertainties.
+
+    The CIF's bond table is the source of the ``(n)`` a deposition reports
+    per bond: the s.u. column when one is published (``_geom_bond_distance_su``,
+    then the legacy ``_geom_bond_esd``), otherwise the ``(4)`` parenthesised
+    inside the distance value — the SHELX/COD convention this repo's example
+    CIFs use.  The pair key is direction-agnostic and a duplicate pair (two
+    symmetry-distinct bonds) keeps every row, matched downstream by the
+    nearest published distance."""
+
+    @staticmethod
+    def _cif(atoms, bond_rows, su_tag=None):
+        lines = [
+            "data_geom_bond_esds",
+            "_cell_length_a 10.0",
+            "_cell_length_b 10.0",
+            "_cell_length_c 10.0",
+            "_cell_angle_alpha 90.0",
+            "_cell_angle_beta 90.0",
+            "_cell_angle_gamma 90.0",
+            "_symmetry_space_group_name_H-M 'P 1'",
+            "loop_",
+            "_atom_site_label",
+            "_atom_site_type_symbol",
+            "_atom_site_fract_x",
+            "_atom_site_fract_y",
+            "_atom_site_fract_z",
+            "_atom_site_occupancy",
+        ]
+        for label, element, x, y, z in atoms:
+            lines.append(f"{label} {element} {x:.6f} {y:.6f} {z:.6f} 1.0")
+        lines.append("loop_")
+        lines.extend(
+            [
+                "_geom_bond_atom_site_label_1",
+                "_geom_bond_atom_site_label_2",
+                "_geom_bond_distance",
+            ]
+        )
+        if su_tag is not None:
+            lines.append(su_tag)
+        for row in bond_rows:
+            lines.append(" ".join(str(value) for value in row))
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _result(bond_rows, su_tag=None):
+        cells = [("C1", "C", 0.100, 0.200, 0.300), ("C2", "C", 0.400, 0.500, 0.600)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "geom_bond_esds.cif")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(TestGeomBondEsds._cif(cells, bond_rows, su_tag))
+            return gw.load_structure(path)
+
+    def test_inline_parenthesised_esd(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372(4)")],
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("C1", "C2"): [(1.372, 0.004)]})
+
+    def test_pair_key_is_direction_agnostic(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("Na2", "Na", 0.1, 0.2, 0.3), ("O1", "O", 0.4, 0.5, 0.6)],
+                [("O1", "Na2", "2.388(3)")],
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("Na2", "O1"): [(2.388, 0.003)]})
+
+    def test_distance_su_column_wins_over_inline(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372(4)", "0.0025")],
+                su_tag="_geom_bond_distance_su",
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("C1", "C2"): [(1.372, 0.0025)]})
+
+    def test_legacy_esd_column(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372", "0.002")],
+                su_tag="_geom_bond_esd",
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("C1", "C2"): [(1.372, 0.002)]})
+
+    def test_question_mark_su_drops_only_that_row(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372", "0.002"), ("C2", "C3", "1.421", "?")],
+                su_tag="_geom_bond_distance_su",
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {("C1", "C2"): [(1.372, 0.002)]})
+
+    def test_duplicate_pair_keeps_every_row(self):
+        # A pair at two symmetry positions is listed twice; both rows survive
+        # and the label picks the one nearest the drawn length.
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("Na1", "Na", 0.1, 0.2, 0.3), ("O1", "O", 0.4, 0.5, 0.6)],
+                [("Na1", "O1", "2.390(3)"), ("O1", "Na1", "2.406(5)")],
+            )
+        ).sole_block()
+        self.assertEqual(
+            gw._geom_bond_esds(block), {("Na1", "O1"): [(2.390, 0.003), (2.406, 0.005)]}
+        )
+
+    def test_no_loop_or_no_esd_reads_nothing(self):
+        import gemmi
+
+        block = gemmi.cif.read_string(
+            self._cif(
+                [("C1", "C", 0.1, 0.2, 0.3), ("C2", "C", 0.4, 0.5, 0.6)],
+                [("C1", "C2", "1.372")],
+            )
+        ).sole_block()
+        self.assertEqual(gw._geom_bond_esds(block), {})
+        # Brookite.cif publishes no _geom_bond loop at all.
+        self.assertEqual(gw.load_structure(os.path.join(EXAMPLES, "Brookite.cif"))["bond_esds"], [])
+
+    def test_load_structure_returns_json_safe_pairs(self):
+        result = self._result([("C1", "C2", "1.372(4)")])
+        self.assertEqual(result["bond_esds"], [["C1", "C2", [[1.372, 0.004]]]])
+
+
+def _read_structure(cif_path):
+    """gemmi structure of one example CIF."""
+    import gemmi
+
+    document = gemmi.cif.read(cif_path)
+    return gemmi.make_small_structure_from_block(document.sole_block())
+
+
+def _sites_with_operators(cif_path):
+    """Mirror the worker's P1 expansion: {rounded image: (label, op)}."""
+    structure = _read_structure(cif_path)
+    ops = gw._space_group_ops(structure)
+    unit_cell = gw._UnitCell(structure.cell.parameters)
+    expanded = {}
+    for site in structure.sites:
+        frac = [float(value) for value in site.fract]
+        for image, operation in gw._expand_site(ops, unit_cell, frac):
+            expanded[tuple(round(v, 9) for v in image)] = (site.label, site.fract, operation)
+    return structure, expanded
+
+
+class TestSymmetrySiteLabels(unittest.TestCase):
+    """Grown-atom labels carry the generating symmetry position.
+
+    Each P1 site stores its 0/+1/-1 ``rotation`` and the per-row translation
+    in 24ths (the P1 wrap shift folded in), and the Blender side folds the
+    growth translation into the lattice term to label a grown atom as e.g.
+    ``C1(x+1, y-1/2, -z+3)``.  All the composition math is bpy-free, so it is
+    pinned here: the triplet format against gemmi itself, the per-site stored
+    operation against the real expansion, and the growth fold against the
+    displayed instance position.
+    """
+
+    def test_triplet_matches_gemmi_exactly(self):
+        import gemmi
+
+        triplets = (
+            "x,y,z",
+            "-y,x-y,z",
+            "-x+y,-x,z",
+            "-x,-y,z",
+            "y,-x+y,z",
+            "x-y,x,z",
+            "x-y+1/3,z,x",
+            "-y+1/2,x-y,z",
+            "-x+y-1/3,-x,z",
+            "-x+1/3,y-1/3,z",
+            "x-1,y+1/2,z",
+            "x+1,y-1/2,-z+3",
+        )
+        for triplet in triplets:
+            operation = gemmi.Op(triplet)
+            rotation = [[int(round(c / 24)) for c in row] for row in operation.rot]
+            translation = list(operation.tran)
+            formatted = gw._symmetry_triplet(rotation, translation)
+            self.assertEqual(formatted, triplet, triplet)
+            self.assertEqual(gemmi.Op(formatted).triplet(), triplet)
+
+    def test_triplet_rejects_non_lattice_rotation(self):
+        # Only 0/+1/-1 entries are crystallographic lattice operations.
+        self.assertIsNone(gw._symmetry_triplet([[2, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0]))
+        self.assertIsNone(gw._symmetry_triplet([[1, 0, 0], [0, 2, 0], [0, 0, 1]], [24, -12, 0]))
+
+    def test_sites_carry_the_generating_operation(self):
+        # Brookite (P b c a) and Graphite (P 6_3/mmc, hex two-coefficient
+        # rotation rows with 1/3 fractions) exercise plain, negative and hex
+        # rows with and without lattice translations.
+        for name in ("Brookite.cif", "Graphite.cif"):
+            with self.subTest(name=name):
+                result = gw.load_structure(os.path.join(EXAMPLES, name))
+                structure, expanded = _sites_with_operators(os.path.join(EXAMPLES, name))
+                self.assertEqual(len(result["sites"]), len(expanded), name)
+                for site in result["sites"]:
+                    key = tuple(round(v, 9) for v in site["frac"])
+                    self.assertIn(key, expanded, site["label"])
+                    label, asu_frac, operation = expanded[key]
+                    self.assertEqual(label, site["label"])
+                    raw = operation.apply_to_xyz([float(v) for v in asu_frac])
+                    wrap = [int(round(raw[a] - site["frac"][a])) for a in range(3)]
+                    expected_rotation = [[int(round(c / 24)) for c in row] for row in operation.rot]
+                    expected_translation = [int(operation.tran[a]) - 24 * wrap[a] for a in range(3)]
+                    self.assertEqual(site["rotation"], expected_rotation, site["label"])
+                    self.assertEqual(site["translation"], expected_translation, site["label"])
+
+    def test_growth_translation_folds_into_the_label(self):
+        # A grown atom's stored operator plus 24 * growth translation must map
+        # the generating ASU position onto the displayed instance position.
+        import gemmi
+
+        for name in ("Brookite.cif", "Graphite.cif"):
+            result = gw.load_structure(os.path.join(EXAMPLES, name))
+            _structure, expanded = _sites_with_operators(os.path.join(EXAMPLES, name))
+            for site in result["sites"]:
+                key = tuple(round(v, 9) for v in site["frac"])
+                _label, asu_frac, _operation = expanded[key]
+                for growth in ((1, 0, 0), (0, 0, 1), (-1, 2, 1)):
+                    triplet = gw._symmetry_triplet(
+                        site["rotation"],
+                        [site["translation"][a] + 24 * growth[a] for a in range(3)],
+                    )
+                    self.assertIsNotNone(triplet, site["label"])
+                    composed = gemmi.Op(triplet).apply_to_xyz([float(v) for v in asu_frac])
+                    wanted = [site["frac"][a] + growth[a] for a in range(3)]
+                    for axis in range(3):
+                        self.assertAlmostEqual(
+                            composed[axis], wanted[axis], places=5, msg=site["label"]
+                        )
+
+
+def _esd_cif(rows, cell=(10.0, 10.0, 10.0)):
+    """P 1 CIF from ``(label, element, x, y, z, esd_triplet)`` rows.
+
+    The trailing esd triplet may be ``None``-like (``"?"`` values) to omit
+    that site's entry from the per-axis esd columns.
+    """
+    lines = [
+        "data_positional_esds",
+        f"_cell_length_a {cell[0]}",
+        f"_cell_length_b {cell[1]}",
+        f"_cell_length_c {cell[2]}",
+        "_cell_angle_alpha 90.0",
+        "_cell_angle_beta 90.0",
+        "_cell_angle_gamma 90.0",
+        "_symmetry_space_group_name_H-M 'P 1'",
+        "loop_",
+        "_atom_site_label",
+        "_atom_site_type_symbol",
+        "_atom_site_fract_x",
+        "_atom_site_fract_y",
+        "_atom_site_fract_z",
+        "_atom_site_occupancy",
+        "_atom_site_fract_x_esd",
+        "_atom_site_fract_y_esd",
+        "_atom_site_fract_z_esd",
+    ]
+    for label, element, x, y, z, esd in rows:
+        values = " ".join(str(value) for value in esd) if esd else "? ? ?"
+        lines.append(f"{label} {element} {x:.6f} {y:.6f} {z:.6f} 1.0 {values}")
+    return "\n".join(lines) + "\n"
 
 
 def _p2m_cif(rows, cell=(20.0, 14.0, 20.0)):

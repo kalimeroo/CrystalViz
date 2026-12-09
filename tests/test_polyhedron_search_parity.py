@@ -15,12 +15,13 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + the add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + the repo root on sys.path)
 import bpy
-import CrystalViz
 import gemmi
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 FAILURES = []
 
@@ -57,7 +58,7 @@ def reference_ligands(center_cart, element, pool, cell_matrix, windows):
     ligands = []
     seen = set()
     for atom in pool:
-        bounds = CrystalViz._pair_key(element, atom["element"])
+        bounds = crystalviz._pair_key(element, atom["element"])
         if bounds not in windows:
             continue
         minimum, maximum = windows[bounds]
@@ -82,7 +83,7 @@ def reference_ligands(center_cart, element, pool, cell_matrix, windows):
             distance = math.sqrt(d2)
             if distance < minimum or distance > maximum:
                 continue
-            pos = CrystalViz._display_point(c_img)
+            pos = crystalviz._display_point(c_img)
             key = tuple(round(v, 6) for v in pos)
             if key in seen:
                 continue
@@ -98,11 +99,11 @@ for cif in CIFS:
     print(f"\n=== {cif}: search matches the brute-force reference ===")
     bpy.ops.cgn.import_cif(filepath=_env.cif(cif))
     root = bpy.data.collections.get(scene.cgn_active_structure)
-    atoms = CrystalViz._structure_atoms(root)
-    CrystalViz._default_connectivity_pairs(scene, atoms)
-    pool, cell_matrix = CrystalViz._p1_pool(root)
-    windows = CrystalViz._enabled_pair_windows(scene.cgn_connectivity_pairs)
-    search = CrystalViz._polyhedron_search(root, scene)
+    atoms = crystalviz._structure_atoms(root)
+    crystalviz._default_connectivity_pairs(scene, atoms)
+    pool, cell_matrix = crystalviz._p1_pool(root)
+    windows = crystalviz._enabled_pair_windows(scene.cgn_connectivity_pairs)
+    search = crystalviz._polyhedron_search(root, scene)
     check(f"{cif}: search built", search is not None and search.cell is not None)
 
     mismatches = 0
@@ -117,7 +118,7 @@ for cif in CIFS:
                     f"    first mismatch at site {site['index']} "
                     f"({len(actual)} vs {len(expected)} ligands)"
                 )
-        if len(expected) >= CrystalViz._POLY_MIN_LIGANDS:
+        if len(expected) >= crystalviz._POLY_MIN_LIGANDS:
             reference_eligible.add(site["element"])
     check(
         f"{cif}: every centre's ligand list is identical",
@@ -132,9 +133,9 @@ for cif in CIFS:
 
     print(f"--- {cif}: cache contract ---")
     memo_size = len(search._ligands)
-    same = CrystalViz._polyhedron_search(root, scene) is search
+    same = crystalviz._polyhedron_search(root, scene) is search
     check(f"{cif}: one search object per revision", same)
-    CrystalViz._cached_polyhedron_elements(root, scene)
+    crystalviz._cached_polyhedron_elements(root, scene)
     check(
         f"{cif}: a redraw reuses the memo",
         len(search._ligands) == memo_size,
@@ -149,10 +150,10 @@ for cif in CIFS:
         (site["element"],) + tuple(round(float(v), 6) for v in site["cart"]),
         None,
     )
-    capped = search.ligands(site["cart"], site["element"], limit=CrystalViz._POLY_MIN_LIGANDS)
+    capped = search.ligands(site["cart"], site["element"], limit=crystalviz._POLY_MIN_LIGANDS)
     check(
         f"{cif}: capped query stops at the minimum",
-        len(capped) == CrystalViz._POLY_MIN_LIGANDS,
+        len(capped) == crystalviz._POLY_MIN_LIGANDS,
         f"n={len(capped)}",
     )
     key = (site["element"],) + tuple(round(float(v), 6) for v in site["cart"])
@@ -165,15 +166,15 @@ for cif in CIFS:
     # Changing a window invalidates the memo but keeps the same pool.
     cheap = scene.cgn_connectivity_pairs[0]
     cheap.max_distance = max(0.0, float(cheap.max_distance) - 0.2)
-    rekeyed = CrystalViz._polyhedron_search(root, scene)
+    rekeyed = crystalviz._polyhedron_search(root, scene)
     check(f"{cif}: same object after a window change", rekeyed is search)
     check(
         f"{cif}: window change clears the memo",
         len(search._ligands) == 0,
         str(len(search._ligands)),
     )
-    CrystalViz._default_connectivity_pairs(scene, atoms)
-    CrystalViz._polyhedron_search(root, scene)
+    crystalviz._default_connectivity_pairs(scene, atoms)
+    crystalviz._polyhedron_search(root, scene)
 
 # A small cell puts several periodic images of every site inside the window, so
 # the gemmi index returns each atom more than once.  It must not drop any, and
@@ -196,9 +197,9 @@ for index, (element, frac) in enumerate(raw):
         for axis in range(3)
     ]
     pool.append({"element": element, "frac": list(frac), "cart": cart, "index": index})
-windows = {CrystalViz._pair_key("C", "C"): (0.0, 3.5), CrystalViz._pair_key("C", "NA"): (0.0, 3.5)}
+windows = {crystalviz._pair_key("C", "C"): (0.0, 3.5), crystalviz._pair_key("C", "NA"): (0.0, 3.5)}
 
-indexed = CrystalViz._PolyhedronSearch(pool, cell_matrix)
+indexed = crystalviz._PolyhedronSearch(pool, cell_matrix)
 indexed.update_windows(windows)
 check("small cell: index built", indexed._neighbor_index() is not None)
 small_mismatch = 0
@@ -218,7 +219,7 @@ check(
     str([len(indexed.ligands(a["cart"], a["element"])) for a in pool]),
 )
 
-fallback = CrystalViz._PolyhedronSearch(pool, cell_matrix)
+fallback = crystalviz._PolyhedronSearch(pool, cell_matrix)
 fallback.update_windows(windows)
 fallback._index = ()  # force the pool scan
 check("small cell: the fallback scan is used", fallback._neighbor_index() is None)

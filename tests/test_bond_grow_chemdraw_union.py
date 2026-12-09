@@ -27,11 +27,12 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Pyrazine_dioxide.cif")
 FAILURES = []
@@ -91,9 +92,9 @@ scene.cgn_connectivity_pairs.clear()
 scene.cgn_chemdraw = True
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
+crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
 # Building the asymmetric-unit bonds makes every grow take the append path.
-CrystalViz._rebuild_bonds(scene)
+crystalviz._rebuild_bonds(scene)
 
 check(
     "baseline: asymmetric unit draws no spurious C|C triple",
@@ -134,7 +135,7 @@ drawn_pairs = {
     for o in bond_objects(root)
     if not o.get("cgn_aromatic_torus")
 }
-CrystalViz._rebuild_bonds(scene)
+crystalviz._rebuild_bonds(scene)
 rebuilt_pairs = {
     tuple(sorted(o.get("cgn_pair").split("|")))
     for o in bond_objects(root)
@@ -143,7 +144,7 @@ rebuilt_pairs = {
 missing = rebuilt_pairs - drawn_pairs
 check("full rebuild needs no new bond pairs", not missing, str(missing))
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

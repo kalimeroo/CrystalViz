@@ -22,10 +22,11 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 FAILURES = []
 TORUS_EDGES = 48
@@ -59,19 +60,19 @@ def rebuild(name):
     scene.cgn_chemdraw = True
     bpy.ops.cgn.import_cif(filepath=_env.cif(name))
     root = bpy.data.collections.get(scene.cgn_active_structure)
-    CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
-    CrystalViz._rebuild_bonds(scene)
+    crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+    crystalviz._rebuild_bonds(scene)
     return root
 
 
 root = rebuild("BN.cif")
-check("the asymmetric unit has four atoms", len(CrystalViz._structure_atoms(root)) == 4)
+check("the asymmetric unit has four atoms", len(crystalviz._structure_atoms(root)) == 4)
 check("no torus before a ring closes", torus_count(root) == 0)
 
 for step, atoms, hexagons in GROWN:
     bpy.ops.cgn.grow_further()
     bpy.context.view_layer.update()
-    count = len(CrystalViz._structure_atoms(root))
+    count = len(crystalviz._structure_atoms(root))
     check(f"grow x{step} reaches {atoms} atoms", count == atoms, f"{count}")
     check(
         f"grow x{step} draws a torus on every closed hexagon",

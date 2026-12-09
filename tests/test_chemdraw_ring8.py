@@ -20,10 +20,11 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 FAILURES = []
 
@@ -54,8 +55,8 @@ if not os.path.exists(RING8_CIF):
 else:
     bpy.ops.cgn.import_cif(filepath=RING8_CIF)
     root = bpy.data.collections.get(scene.cgn_active_structure)
-    CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
-    CrystalViz._rebuild_bonds(scene)
+    crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
+    crystalviz._rebuild_bonds(scene)
 
     aromatic_objects = tori(root)
     check(

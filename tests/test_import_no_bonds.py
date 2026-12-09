@@ -13,11 +13,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 PAIRS = (("Ti", "O", 0.1, 3.0), ("O", "O", 0.5, 3.0))
@@ -62,7 +63,7 @@ def structure_roots():
 
 def import_cif(name="Brookite.cif", chemdraw=False):
     scene = bpy.context.scene
-    CrystalViz._cancel_all_debounce()
+    crystalviz._cancel_all_debounce()
     scene.cgn_model = "BALL_STICK"
     scene.cgn_chemdraw = chemdraw
     scene.cgn_connectivity_pairs.clear()
@@ -125,9 +126,9 @@ check(
 
 # ---- B: re-importing replaces a bonded structure with a bond-less one -----
 print("\n=== B: re-import drops the previous structure's bonds ===")
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
-    CrystalViz._structure_atoms(root),
+    crystalviz._structure_atoms(root),
     bpy.context.scene.cgn_connectivity_pairs,
 )
 bpy.context.view_layer.update()
@@ -150,17 +151,17 @@ check(
 # ---- C: growing right after an import builds the full bond set ------------
 print("\n=== C: grow after import bonds the initial atoms ===")
 root = import_cif()
-initial_atoms = CrystalViz._structure_atoms(root)
+initial_atoms = crystalviz._structure_atoms(root)
 initial_count = len(initial_atoms)
 initial_points = [
-    tuple(float(value) for value in CrystalViz._display_point(atom["cart"]))
+    tuple(float(value) for value in crystalviz._display_point(atom["cart"]))
     for atom in initial_atoms
 ]
 check("C control: import left no bonds", not bond_objects(root))
 bpy.ops.cgn.grow_further()
 bpy.context.view_layer.update()
 root = bpy.data.collections.get(bpy.context.scene.cgn_active_structure)
-grown_atoms = CrystalViz._structure_atoms(root)
+grown_atoms = crystalviz._structure_atoms(root)
 check(
     "C: the structure grew",
     len(grown_atoms) > initial_count,
@@ -193,10 +194,10 @@ check(
 # ---- D: Create Polyhedra after import brings bonds back -------------------
 print("\n=== D: Create Polyhedra after import builds bonds ===")
 root = import_cif()
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 ti = [index for index, atom in enumerate(atoms) if str(atom.get("element", "X")).upper() == "TI"]
 check("D control: import left no bonds", not bond_objects(root))
-built, _skipped = CrystalViz._build_polyhedra_objects(root, atoms, ti, bpy.context.scene)
+built, _skipped = crystalviz._build_polyhedra_objects(root, atoms, ti, bpy.context.scene)
 bpy.context.view_layer.update()
 root = bpy.data.collections.get(bpy.context.scene.cgn_active_structure)
 check("D: polyhedra were built", built > 0, f"built={built}")
@@ -233,7 +234,7 @@ check(
     f"tori={len(torus_objects(root))}",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

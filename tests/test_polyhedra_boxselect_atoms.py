@@ -11,10 +11,11 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -29,9 +30,9 @@ def check(name, cond, detail=""):
 scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-CrystalViz._default_connectivity_pairs(scene, CrystalViz._structure_atoms(root))
+crystalviz._default_connectivity_pairs(scene, crystalviz._structure_atoms(root))
 
-sites, instances, cell_matrix, initial_count = CrystalViz._structure_tables(root)
+sites, instances, cell_matrix, initial_count = crystalviz._structure_tables(root)
 sites = list(sites)
 instances = list(instances)
 
@@ -52,25 +53,25 @@ for translation in [(1, 0, 0), (0, 1, 0)]:
     if quad not in existing_quads:
         instances.extend(quad)
         existing_quads.add(quad)
-CrystalViz._set_instances(root, instances)
+crystalviz._set_instances(root, instances)
 
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 centers = [index for index, atom in enumerate(atoms) if int(atom.get("p1_index", -1)) == ag_site]
 print(f"  selected Ag images: {centers}")
 
 before_positions = {
-    tuple(round(v, 4) for v in CrystalViz._display_point(atom["cart"])) for atom in atoms
+    tuple(round(v, 4) for v in crystalviz._display_point(atom["cart"])) for atom in atoms
 }
 
-built, skipped = CrystalViz._build_polyhedra_objects(
+built, skipped = crystalviz._build_polyhedra_objects(
     root, atoms, centers, scene, clear_existing=True
 )
 print(f"  built={built} skipped={skipped}")
 check("polyhedron built for the site", built == 1, f"built={built}")
 
-after = CrystalViz._structure_atoms(root)
+after = crystalviz._structure_atoms(root)
 after_positions = {
-    tuple(round(v, 4) for v in CrystalViz._display_point(atom["cart"])) for atom in after
+    tuple(round(v, 4) for v in crystalviz._display_point(atom["cart"])) for atom in after
 }
 added = after_positions - before_positions
 print(f"  atoms {len(atoms)}->{len(after)}  added {len(added)}")
@@ -103,7 +104,7 @@ check(
 
 # Each selected image must be covered by the site object's baked geometry.
 for center_index in centers:
-    center = Vector(CrystalViz._display_point(atoms[center_index]["cart"]))
+    center = Vector(crystalviz._display_point(atoms[center_index]["cart"]))
     near = [c for c in coords if (c - center).length < 0.6]
     check(
         f"image {center_index} has baked polyhedron vertices",
@@ -111,7 +112,7 @@ for center_index in centers:
         f"{len(near)} vertices near centre",
     )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 check("unregister OK", True)
 print()
 print("TOTAL FAILURES:", len(FAILURES))

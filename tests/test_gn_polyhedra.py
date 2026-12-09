@@ -14,12 +14,14 @@ import json
 import sys
 
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -63,11 +65,11 @@ def vertex_signature(mesh):
 scene = bpy.context.scene
 bpy.ops.cgn.import_cif(filepath=CIF)
 root = bpy.data.collections.get(scene.cgn_active_structure)
-atoms0 = CrystalViz._structure_atoms(root)
-CrystalViz._default_connectivity_pairs(scene, atoms0)
+atoms0 = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms0)
 bpy.ops.cgn.grow_further()
 bpy.ops.cgn.grow_further()
-atoms = CrystalViz._structure_atoms(root)
+atoms = crystalviz._structure_atoms(root)
 
 scene.cgn_polyhedron_settings.element = "AG"
 bpy.ops.cgn.create_polyhedra()
@@ -106,10 +108,7 @@ for obj in ag_scaffolds:
     check(
         f"{obj.name}: points are at the image centres",
         all(
-            (
-                obj.data.vertices[offset].co
-                - CrystalViz.Vector(CrystalViz._display_point(atom["cart"]))
-            ).length
+            (obj.data.vertices[offset].co - Vector(crystalviz._display_point(atom["cart"]))).length
             < 1e-6
             for offset, atom in enumerate(
                 [atom for atom in ag_images if int(atom.get("p1_index", -1)) == p1]
@@ -140,15 +139,15 @@ for obj in ag_scaffolds:
     )
     p1 = int(obj.get("cgn_p1_index", -1))
     centers = [
-        CrystalViz.Vector(CrystalViz._display_point(atom["cart"]))
+        Vector(crystalviz._display_point(atom["cart"]))
         for atom in ag_images
         if int(atom.get("p1_index", -1)) == p1
     ]
     for center in centers:
         nearby = [
-            (CrystalViz.Vector(vertex.co) - center).length
+            (Vector(vertex.co) - center).length
             for vertex in mesh.vertices
-            if (CrystalViz.Vector(vertex.co) - center).length < 0.5
+            if (Vector(vertex.co) - center).length < 0.5
         ]
         radius = max(nearby) if nearby else 0.0
         check(
@@ -191,8 +190,8 @@ for prototype in ag_prototypes:
 
 # --- 5. edge-width change rebuilds only the prototype ----------------------
 obj0 = ag_scaffolds[0]
-prototype0 = CrystalViz._polyhedron_prototype_for(obj0)
-style = CrystalViz._polyhedron_style(scene, "AG", str(obj0.get("cgn_poly_site_label", "")))
+prototype0 = crystalviz._polyhedron_prototype_for(obj0)
+style = crystalviz._polyhedron_style(scene, "AG", str(obj0.get("cgn_poly_site_label", "")))
 old_width = float(obj0.get("cgn_poly_edge_width", 0.0))
 target_width = 0.05 if old_width > 0.1 else 0.2
 scaffold_points = len(obj0.data.vertices)
@@ -201,7 +200,7 @@ old_eval_signature = vertex_signature(evaluated(obj0))
 old_proto_name = prototype0.name
 style.edge_width = target_width
 
-same_prototype = CrystalViz._polyhedron_prototype_for(obj0)
+same_prototype = crystalviz._polyhedron_prototype_for(obj0)
 check(
     "edge-width change keeps the same prototype object",
     same_prototype is not None and same_prototype.name == old_proto_name,
@@ -243,12 +242,12 @@ check(
 p1 = int(obj0.get("cgn_p1_index", -1))
 previous = {int(index) for index in json.loads(obj0.get("cgn_poly_centers", "[]"))}
 bpy.ops.cgn.grow_further()
-atoms3 = CrystalViz._structure_atoms(root)
+atoms3 = crystalviz._structure_atoms(root)
 site_images = [index for index, atom in enumerate(atoms3) if int(atom.get("p1_index", -1)) == p1]
 new_images = [index for index in site_images if index not in previous]
 check("grow produced a new image of the site", bool(new_images))
 if new_images:
-    built, skipped = CrystalViz._build_polyhedra_objects(
+    built, skipped = crystalviz._build_polyhedra_objects(
         root, atoms3, [new_images[0]], scene, clear_existing=False
     )
     check(
@@ -286,7 +285,7 @@ check(
         for prototype in cr_prototypes
     ),
 )
-CrystalViz._clear_polyhedra(root, "CR")
+crystalviz._clear_polyhedra(root, "CR")
 check("clearing CR keeps AG", bool(scaffolds(root, "AG")) and not prototypes(root, "CR"))
 check("clearing CR removed CR scaffolds", not scaffolds(root, "CR"))
 
@@ -304,10 +303,10 @@ check(
     f"{len(editable.data.polygons)} faces",
 )
 check("applied mesh keeps both materials", len(editable.data.materials) == 2)
-CrystalViz._remove_object(editable)
+crystalviz._remove_object(editable)
 
 # --- 10. clear everything --------------------------------------------------
-CrystalViz._clear_polyhedra(root)
+crystalviz._clear_polyhedra(root)
 check("clear removes every scaffold", not scaffolds(root))
 check("clear removes every prototype", not prototypes(root))
 check(
@@ -315,7 +314,7 @@ check(
     not any(child.get("cgn_role") == "polyhedron_prototypes" for child in root.children),
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 check("unregister OK", True)
 print()
 print("TOTAL FAILURES:", len(FAILURES))

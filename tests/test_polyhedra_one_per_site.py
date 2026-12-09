@@ -15,10 +15,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.cif("Ag2Cr2O7.cif")
 FAILURES = []
@@ -37,8 +38,8 @@ root = bpy.data.collections.get(scene.cgn_active_structure)
 check("structure imported", root is not None)
 
 # Default connectivity windows so Ag qualifies as a center element
-atoms0 = CrystalViz._structure_atoms(root)
-CrystalViz._default_connectivity_pairs(scene, atoms0)
+atoms0 = crystalviz._structure_atoms(root)
+crystalviz._default_connectivity_pairs(scene, atoms0)
 
 ag_images_before = [a for a in atoms0 if str(a.get("element", "X")).upper() == "AG"]
 ag_sites_before = {int(a.get("p1_index", -1)) for a in ag_images_before}
@@ -46,7 +47,7 @@ print(f"  before grow: Ag atoms={len(ag_images_before)}  unique Ag P1 sites={len
 
 # Grow one shell from all atoms
 bpy.ops.cgn.grow_further()
-atoms1 = CrystalViz._structure_atoms(root)
+atoms1 = crystalviz._structure_atoms(root)
 ag_images_after = [a for a in atoms1 if str(a.get("element", "X")).upper() == "AG"]
 ag_sites_after = {int(a.get("p1_index", -1)) for a in ag_images_after}
 print(f"  after grow: Ag images={len(ag_images_after)}  unique Ag P1 sites={len(ag_sites_after)}")
@@ -82,7 +83,7 @@ for face in ag_faces:
     pmap = json.loads(face.get("cgn_poly_map", "{}") or "{}")
     check(f"poly_map for {face.name} has one center", len(pmap) == 1, f"{len(pmap)} centers")
 
-CrystalViz.unregister()
+crystalviz.unregister()
 check("unregister OK", True)
 
 print()

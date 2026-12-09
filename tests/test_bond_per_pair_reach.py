@@ -15,11 +15,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + the add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + the repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 FAILURES = []
 
@@ -87,7 +88,7 @@ def brute_bond_segments(atoms, pairs):
     Mirrors the canonical-base rule: a duplicate atom (same element, same point)
     is represented by its first occurrence, which is the only one that bonds.
     """
-    canonical = CrystalViz._canonical_atom_indices(atoms)
+    canonical = crystalviz._canonical_atom_indices(atoms)
     window = {}
     for element_a, element_b, low, high in pairs:
         window.setdefault((element_a, element_b), (low, high))
@@ -133,7 +134,7 @@ pairs = [
 ]
 root = make_root("CGN_Test_PPR_Parity1")
 pair_settings = set_pairs(pairs)
-CrystalViz._bond_objects(root, atoms, pair_settings)
+crystalviz._bond_objects(root, atoms, pair_settings)
 actual = bond_segments(root)
 expected = brute_bond_segments(atoms, pairs)
 check(
@@ -162,7 +163,7 @@ atoms2 = [
 pairs2 = [("H", "O", 0.0, 1.2), ("FE", "FE", 0.0, 8.0)]
 root = make_root("CGN_Test_PPR_Parity2")
 pair_settings2 = set_pairs(pairs2)
-CrystalViz._bond_objects(root, atoms2, pair_settings2)
+crystalviz._bond_objects(root, atoms2, pair_settings2)
 actual2 = bond_segments(root)
 expected2 = brute_bond_segments(atoms2, pairs2)
 check(
@@ -184,7 +185,7 @@ atoms3 = [
 pairs3 = [("C", "O", 0.0, 2.0)]
 root = make_root("CGN_Test_PPR_NoPair")
 pair_settings3 = set_pairs(pairs3)
-CrystalViz._bond_objects(root, atoms3, pair_settings3)
+crystalviz._bond_objects(root, atoms3, pair_settings3)
 actual3 = bond_segments(root)
 expected3 = brute_bond_segments(atoms3, pairs3)
 check(
@@ -207,7 +208,7 @@ atoms4 = [
 pairs4 = [("K", "S", 0.0, 2.5)]
 root = make_root("CGN_Test_PPR_Asym")
 pair_settings4 = set_pairs(pairs4)
-CrystalViz._bond_objects(root, atoms4, pair_settings4)
+crystalviz._bond_objects(root, atoms4, pair_settings4)
 actual4 = bond_segments(root)
 expected4 = brute_bond_segments(atoms4, pairs4)
 check(
@@ -222,10 +223,10 @@ pairs5 = [("H", "O", 0.0, 1.2), ("FE", "FE", 0.0, 8.0)]
 pair_settings5 = set_pairs(pairs5)
 atoms5a = [atom("O", (0.0, 0.0, 0.0)), atom("H", (0.8, 0.0, 0.0))]
 root = make_root("CGN_Test_PPR_Append")
-CrystalViz._bond_objects(root, atoms5a, pair_settings5)
+crystalviz._bond_objects(root, atoms5a, pair_settings5)
 n_first = len(bond_segments(root))
 atoms5b = atoms5a + [atom("H", (1.0, 0.0, 0.0))]
-CrystalViz._bond_objects(
+crystalviz._bond_objects(
     root,
     atoms5b,
     pair_settings5,
@@ -255,7 +256,7 @@ atoms6 = [
 pairs6 = [("H", "O", 0.6, 1.5), ("CL", "CL", 0.0, 4.0)]
 root = make_root("CGN_Test_PPR_MinDist")
 pair_settings6 = set_pairs(pairs6)
-CrystalViz._bond_objects(root, atoms6, pair_settings6)
+crystalviz._bond_objects(root, atoms6, pair_settings6)
 actual6 = bond_segments(root)
 expected6 = brute_bond_segments(atoms6, pairs6)
 check(

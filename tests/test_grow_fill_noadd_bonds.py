@@ -19,11 +19,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 import bpy
-import CrystalViz
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 FAILURES = []
@@ -54,7 +55,7 @@ def atom_count(root):
 
 def import_and_fill_asu(name):
     scene = bpy.context.scene
-    CrystalViz._cancel_all_debounce()
+    crystalviz._cancel_all_debounce()
     scene.cgn_model = "BALL_STICK"
     scene.cgn_chemdraw = False
     scene.cgn_connectivity_pairs.clear()
@@ -122,7 +123,7 @@ check(
     f"bonds={len(bond_objects(root))}",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print()
 print("TOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")

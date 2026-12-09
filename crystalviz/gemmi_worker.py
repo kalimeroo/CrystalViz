@@ -511,6 +511,53 @@ def _image_distance(frac_a, frac_b, cell_matrix):
     return math.sqrt(sum(value * value for value in cart))
 
 
+def _bond_length_esd(frac_a, esd_a, frac_b, esd_b, cell_matrix):
+    """Standard uncertainty of the Cartesian bond length in Å, or ``None``.
+
+    Error propagation of ``d = |M · Δr|`` (``M`` the column-major
+    orthogonalization matrix ``cell_matrix``, ``Δr = frac_b - frac_a``)
+    treating the three fractional axes and the two sites as uncorrelated, the
+    standard approximation::
+
+        G[i][j] = Σ_k M[k][i] · M[k][j]          (i.e. MᵀM)
+        ∂d/∂Δr_i = (G Δr)_i / d
+        var(d) = Σ_i (∂d/∂Δr_i)² · (σA_i² + σB_i²)
+
+    Returns ``None`` when either endpoint carries no esd (missing or
+    non-numeric per-site values), the esds are not three non-negative finite
+    numbers, or the bond would have zero length.
+    """
+    if esd_a is None or esd_b is None:
+        return None
+    try:
+        sigma_a = [float(value) for value in esd_a]
+        sigma_b = [float(value) for value in esd_b]
+    except (TypeError, ValueError):
+        return None
+    if len(sigma_a) != 3 or len(sigma_b) != 3:
+        return None
+    if any(not math.isfinite(value) or value < 0.0 for value in sigma_a + sigma_b):
+        return None
+    try:
+        delta = [float(frac_b[axis]) - float(frac_a[axis]) for axis in range(3)]
+        cart = _cart_from_frac(delta, cell_matrix)
+    except (TypeError, ValueError, IndexError):
+        return None
+    distance = math.sqrt(sum(value * value for value in cart))
+    if distance <= 1e-12:
+        return None
+    # G · Δr = Mᵀ · (M · Δr): the running Cartesian vector rotated back
+    # through the same columns that produced it.
+    gradient = [
+        sum(cell_matrix[3 * axis + k] * cart[k] for k in range(3)) / distance for axis in range(3)
+    ]
+    variance = sum(
+        gradient[axis] * gradient[axis] * (sigma_a[axis] ** 2 + sigma_b[axis] ** 2)
+        for axis in range(3)
+    )
+    return math.sqrt(variance)
+
+
 # --------------------------------------------------------------------------
 # Symmetry
 # --------------------------------------------------------------------------
@@ -715,6 +762,45 @@ def _symmetry_rotation(operation):
     return [[float(flattened[row * 3 + column]) / 24.0 for column in range(3)] for row in range(3)]
 
 
+def _symmetry_triplet(rotation, translation):
+    """Format a symmetry operation like gemmi's ``Op.triplet()``.
+
+    *rotation* is the 3x3 0/+1/-1 matrix (already the DEN-scaled gemmi entries
+    divided by 24) and *translation* the three per-row lattice terms in 24ths.
+    Each row is its signed axis terms with the translation reduced against the
+    24ths denominator appended after the last one, so a hexagonal row formats
+    as ``x-y+1/3`` exactly as gemmi writes it.  Returns ``None`` when a
+    rotation entry is not 0/+1/-1 (not a plain lattice operation), so callers
+    can fall back to a plain label.
+    """
+    for row in rotation:
+        for coefficient in row:
+            if coefficient not in (-1, 0, 1):
+                return None
+    rows = []
+    for row, twentyfourths in zip(rotation, translation, strict=True):
+        terms = []
+        for axis, coefficient in enumerate(row):
+            if coefficient == 0:
+                continue
+            symbol = "xyz"[axis]
+            if coefficient == 1:
+                terms.append(symbol if not terms else f"+{symbol}")
+            else:
+                terms.append(f"-{symbol}")
+        fraction = ""
+        if twentyfourths:
+            divisor = math.gcd(abs(twentyfourths), 24)
+            numerator = twentyfourths // divisor
+            denominator = 24 // divisor
+            if denominator == 1:
+                fraction = f"{numerator:+d}"
+            else:
+                fraction = f"{numerator:+d}/{denominator}"
+        rows.append("".join(terms) + fraction)
+    return ",".join(rows)
+
+
 def _site_u_cart(site, unit_cell, operation=None):
     """Cartesian ADP tensor (U11, U22, U33, U12, U13, U23) in A^2.
 
@@ -798,6 +884,136 @@ def _dummy_labels(block):
     return frozenset(
         label for label, flag in zip(labels, flags, strict=False) if flag.strip().lower() == "dum"
     )
+
+
+def _site_positional_esds(block):
+    """Per-label positional standard uncertainties from a CIF block.
+
+    Reads the three per-axis esd columns of the ``_atom_site`` loop
+    (``_atom_site_fract_x_esd`` ...) with ``find_values`` (ordered column
+    reads, like :func:`_atom_type_charges`) and zips them against
+    ``_atom_site_label``.  A label whose three values are all finite numbers
+    gets a ``[sigma_x, sigma_y, sigma_z]`` list; anything else is omitted.
+    Empty when the CIF publishes no positional esds, which is the common case.
+    Only the x/y/z esd triplets are read: the should-multiply-by-100 legacy
+    ``_atom_site_esd`` scaling hint is deliberately ignored.
+    """
+    labels = [str(value).strip() for value in block.find_values("_atom_site_label")]
+    columns = [
+        list(block.find_values(tag))
+        for tag in (
+            "_atom_site_fract_x_esd",
+            "_atom_site_fract_y_esd",
+            "_atom_site_fract_z_esd",
+        )
+    ]
+    if any(len(column) != len(labels) for column in columns):
+        # Ragged columns are not the per-site table (the esds live in another
+        # loop): do not guess which rows pair with which labels.
+        return {}
+    esds = {}
+    for label, x, y, z in zip(labels, *columns, strict=False):
+        try:
+            values = [float(value) for value in (x, y, z)]
+        except (TypeError, ValueError):
+            continue
+        if not all(math.isfinite(value) for value in values):
+            continue
+        esds[label] = values
+    return esds
+
+
+def _parenthesised_esd(text):
+    """Standard uncertainty parenthesised in a CIF value, or ``None``.
+
+    SHELX/COD bond tables write the s.u. inside the value itself —
+    ``1.943(2)`` for 1.943(2) Å — with no separate column, so the esd has to
+    be spliced out of the distance string.  The two figures are in the units
+    of the value's last decimal place (``(4)`` next to ``1.372`` means
+    0.004), so the digits are scaled by ``10⁻ᵈᵉᶜⁱᵐᵃˡˢ``.
+    """
+    text = str(text).strip()
+    if "(" not in text or not text.endswith(")"):
+        return None
+    mantissa = text[: text.index("(")]
+    digits = text[text.rindex("(") + 1 : -1].strip()
+    try:
+        decimals = len(mantissa.rpartition(".")[2]) if "." in mantissa else 0
+        esd = float(digits) * 10.0**-decimals
+    except (TypeError, ValueError):
+        return None
+    if esd > 0.0 and math.isfinite(esd):
+        return esd
+    return None
+
+
+def _cif_value_number(text):
+    """Float of a CIF value, tolerating a parenthesised esd suffix.
+
+    ``1.372`` and ``1.372(4)`` both parse to ``1.372``; anything else
+    (a ``?``, a missing cell) returns ``None``.
+    """
+    text = str(text).strip()
+    if "(" in text:
+        text = text[: text.index("(")].strip()
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _geom_bond_esds(block):
+    """Per-pair bond standard uncertainties from the ``_geom_bond`` loop.
+
+    Reads the published bond table (``_geom_bond_atom_site_label_1``,
+    ``_geom_bond_atom_site_label_2``, ``_geom_bond_distance``).  The s.u.
+    comes from ``_geom_bond_distance_su`` when the CIF publishes it (the
+    IUCr dictionary's current column), otherwise the legacy
+    ``_geom_bond_esd`` column, otherwise the ``(4)`` parenthesised in the
+    distance value itself — the SHELX/COD convention and the common case.
+
+    Returns ``{sorted label pair: [(distance, esd), ...]}`` with one entry
+    per table row: a pair can legitimately appear twice (two
+    symmetry-distinct bonds between the same sites, told apart by
+    ``_geom_bond_site_symmetry_2``), so each row is kept with its published
+    distance and the caller picks the row nearest its drawn bond.  Rows
+    with a missing or non-numeric distance or s.u. are dropped — a ``?`` in
+    the explicit s.u. column means that bond publishes no standard
+    uncertainty, so the bare length stays bare.
+    """
+    labels_a = [str(value).strip() for value in block.find_values("_geom_bond_atom_site_label_1")]
+    labels_b = [str(value).strip() for value in block.find_values("_geom_bond_atom_site_label_2")]
+    distances = list(block.find_values("_geom_bond_distance"))
+    if not (len(labels_a) == len(labels_b) == len(distances)):
+        return {}
+    column_esds = None
+    for tag in ("_geom_bond_distance_su", "_geom_bond_esd"):
+        values = list(block.find_values(tag))
+        if len(values) == len(distances):
+            column_esds = values
+            break
+    pairs = {}
+    for position, (label_a, label_b, raw_distance) in enumerate(
+        zip(labels_a, labels_b, distances, strict=False)
+    ):
+        if not label_a or not label_b:
+            continue
+        distance_text = str(raw_distance).strip()
+        distance = _cif_value_number(distance_text)
+        if distance is None or not (distance > 0.0 and math.isfinite(distance)):
+            continue
+        if column_esds is not None:
+            try:
+                esd = float(str(column_esds[position]).strip())
+            except (TypeError, ValueError):
+                esd = None
+        else:
+            esd = _parenthesised_esd(distance_text)
+        if esd is None or not (esd > 0.0 and math.isfinite(esd)):
+            continue
+        key = tuple(sorted((label_a, label_b)))
+        pairs.setdefault(key, []).append((distance, esd))
+    return pairs
 
 
 # Occupancy difference below which two disorder components count as equally
@@ -1014,8 +1230,15 @@ def _skip_site(site, skip_labels):
         return False
 
 
-def _p1_sites(structure, unit_cell, skip_labels=frozenset()):
-    """Cell contents in P1 as a small table of sites."""
+def _p1_sites(structure, unit_cell, skip_labels=frozenset(), positional_esds=None):
+    """Cell contents in P1 as a small table of sites.
+
+    *positional_esds* (from :func:`_site_positional_esds`) is keyed by the
+    CIF label; every image of a site shares its measured per-axis positional
+    esd, so ``site_data["frac_esd"]`` is stored whenever the table has an
+    entry for the label.  Sites keep the key across the later ``dict(site)``
+    copies (``_resolve_symmetry_disorder``, the Blender-side materialization).
+    """
     ops = _space_group_ops(structure)
     sites = []
     for site in structure.sites:
@@ -1024,7 +1247,18 @@ def _p1_sites(structure, unit_cell, skip_labels=frozenset()):
         element = _site_element(site)
         vdw_radius, covalent_radius = _radius_tables(element)
         frac = [float(v) for v in site.fract]
+        frac_esd = None
+        if positional_esds is not None:
+            frac_esd = positional_esds.get(site.label)
         for image, operation in _expand_site(ops, unit_cell, frac):
+            raw = operation.apply_to_xyz(frac)
+            rotation = [
+                [int(round(coefficient / 24.0)) for coefficient in row] for row in operation.rot
+            ]
+            translation = [
+                int(operation.tran[axis]) - 24 * int(round(raw[axis] - image[axis]))
+                for axis in range(3)
+            ]
             site_data = {
                 "label": site.label,
                 "source_label": site.label,
@@ -1033,7 +1267,16 @@ def _p1_sites(structure, unit_cell, skip_labels=frozenset()):
                 "occupancy": float(site.occ),
                 "vdw_radius": vdw_radius,
                 "covalent_radius": covalent_radius,
+                # The generating symmetry operation, JSON-safe: the 0/+1/-1
+                # rotation matrix and the translation in 24ths with the P1
+                # wrap shift folded in (so the operation maps the ASU
+                # coordinate exactly onto this wrapped image; the Blender side
+                # adds 24 * growth translation to label grown instances).
+                "rotation": rotation,
+                "translation": translation,
             }
+            if frac_esd is not None:
+                site_data["frac_esd"] = frac_esd
             u_cart = _site_u_cart(site, unit_cell, operation)
             if u_cart is not None:
                 site_data["u_cart"] = u_cart
@@ -1047,6 +1290,7 @@ def load_structure(cif_path, block_name=None, keep_disorder=False):
     unit_cell = _UnitCell(structure.cell.parameters)
     ops = _space_group_ops(structure)
     dummy_labels = _dummy_labels(block)
+    positional_esds = _site_positional_esds(block)
     if keep_disorder:
         # The caller asked for every disorder component (the import operator's
         # "Keep All Disorder Components" toggle): neither the prime-, ?- nor
@@ -1060,7 +1304,7 @@ def load_structure(cif_path, block_name=None, keep_disorder=False):
             | _disorder_group_labels(structure, block)
         )
     skip_labels = dummy_labels | disorder_labels
-    sites = _p1_sites(structure, unit_cell, skip_labels)
+    sites = _p1_sites(structure, unit_cell, skip_labels, positional_esds=positional_esds)
     asu_fracs = {
         site.label: [float(value) for value in site.fract]
         for site in structure.sites
@@ -1097,6 +1341,7 @@ def load_structure(cif_path, block_name=None, keep_disorder=False):
         raise ValueError("The CIF atoms could not be placed in the unit cell.")
     space_group = structure.spacegroup
     charges = _atom_type_charges(block, structure)
+    bond_esds = _geom_bond_esds(block)
     return {
         "label": key,
         "space_group": f"{space_group.xhm()} (No. {space_group.number})",
@@ -1131,6 +1376,15 @@ def load_structure(cif_path, block_name=None, keep_disorder=False):
         "atom_type_charges": charges,
         "ionic_radii": _ionic_radii(charges),
         "metal_elements": _metal_elements(structure),
+        # The published _geom_bond standard uncertainties, JSON-safe:
+        # [[label_a, label_b, [[distance, esd], ...]], ...] keyed by the
+        # plain atom labels with the rows of duplicate symmetry pairs kept.
+        # The add-on matches them to the drawn bonds so the hover readout can
+        # carry the (n); an empty list is the common case for CIFs whose only
+        # esds are the per-site positional ones (handled on the Blender side).
+        "bond_esds": sorted(
+            [[pair[0], pair[1], [list(row) for row in rows]] for pair, rows in bond_esds.items()]
+        ),
     }
 
 

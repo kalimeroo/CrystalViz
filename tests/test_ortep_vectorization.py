@@ -23,10 +23,11 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 
@@ -49,8 +50,8 @@ def old_base_components(atom, size_scale=1.0):
             try:
                 eigenvalues, eigenvectors = np.linalg.eigh(tensor)
                 eigenvalues = np.clip(eigenvalues, 0.0, None)
-                axes = np.sqrt(eigenvalues * CrystalViz._ELLIPSOID_CHI2_50)
-                axes = np.maximum(axes * CrystalViz._DISPLAY_SCALE * size_scale, 1e-4)
+                axes = np.sqrt(eigenvalues * crystalviz._ELLIPSOID_CHI2_50)
+                axes = np.maximum(axes * crystalviz._DISPLAY_SCALE * size_scale, 1e-4)
                 if np.linalg.det(eigenvectors) < 0.0:
                     eigenvectors[:, 2] *= -1.0
                 rotation = Matrix(eigenvectors.tolist()).to_euler("XYZ")
@@ -60,8 +61,8 @@ def old_base_components(atom, size_scale=1.0):
                 )
             except Exception:  # nosec B110
                 pass
-    radius = CrystalViz._atom_radius(
-        atom.get("vdw_radius", CrystalViz._DEFAULT_VDW_RADIUS), "BALL_STICK"
+    radius = crystalviz._atom_radius(
+        atom.get("vdw_radius", crystalviz._DEFAULT_VDW_RADIUS), "BALL_STICK"
     )
     radius *= size_scale
     return (radius, radius, radius), (0.0, 0.0, 0.0)
@@ -124,7 +125,7 @@ def make_point_mesh(name, count):
 
 
 def rotation_matrix_from_euler(values):
-    return CrystalViz._euler_xyz_rotation_matrices(np.asarray(values, dtype=np.float64))
+    return crystalviz._euler_xyz_rotation_matrices(np.asarray(values, dtype=np.float64))
 
 
 def axis_set_distance(first_axes, first_rotation, second_axes, second_rotation):
@@ -150,7 +151,7 @@ angles = np.array(
         [2.0, math.pi / 2.0, -1.0],
     ]
 )
-matrices = CrystalViz._euler_xyz_rotation_matrices(angles)
+matrices = crystalviz._euler_xyz_rotation_matrices(angles)
 error = max(
     float(np.max(np.abs(matrix - np.array(Euler(tuple(angle), "XYZ").to_matrix()))))
     for angle, matrix in zip(angles, matrices, strict=True)
@@ -159,20 +160,20 @@ check("Euler matrices match mathutils", error < 1e-6, f"max_err={error:.2e}")
 
 rng = np.random.default_rng(7)
 random_angles = rng.uniform(-math.pi, math.pi, size=(200, 3))
-random_matrices = CrystalViz._euler_xyz_rotation_matrices(random_angles)
+random_matrices = crystalviz._euler_xyz_rotation_matrices(random_angles)
 random_reference = np.array(
     [np.array(Euler(tuple(angle), "XYZ").to_matrix()) for angle in random_angles]
 )
 error = float(np.max(np.abs(random_matrices - random_reference)))
 check("random Euler matrices match mathutils", error < 1e-6, f"max_err={error:.2e}")
 
-roundtrip = CrystalViz._euler_xyz_rotation_matrices(
-    CrystalViz._matrix_to_euler_xyz(random_matrices)
+roundtrip = crystalviz._euler_xyz_rotation_matrices(
+    crystalviz._matrix_to_euler_xyz(random_matrices)
 )
 error = float(np.max(np.abs(roundtrip - random_matrices)))
 check("matrix -> Euler -> matrix roundtrip", error < 1e-9, f"max_err={error:.2e}")
-gimbal_roundtrip = CrystalViz._euler_xyz_rotation_matrices(
-    CrystalViz._matrix_to_euler_xyz(matrices)
+gimbal_roundtrip = crystalviz._euler_xyz_rotation_matrices(
+    crystalviz._matrix_to_euler_xyz(matrices)
 )
 error = float(np.max(np.abs(gimbal_roundtrip - matrices)))
 check("gimbal-lock roundtrip", error < 1e-9, f"max_err={error:.2e}")
@@ -184,7 +185,7 @@ scene.cgn_connectivity_pairs.clear()
 scene.cgn_hydrogen_scale = 1.6
 bpy.ops.cgn.import_cif(filepath=f"{CIF}\\multiple_bonds.cif")
 root = bpy.data.collections.get(scene.cgn_active_structure)
-real_atoms = CrystalViz._structure_atoms(root)
+real_atoms = crystalviz._structure_atoms(root)
 with_adp = [atom for atom in real_atoms if atom.get("u_cart")]
 check(
     "multiple_bonds.cif provides ADP atoms", len(with_adp) > 0, f"{len(with_adp)}/{len(real_atoms)}"
@@ -204,7 +205,7 @@ parity_atoms = with_adp[:12] + synthetic if with_adp else synthetic
 mesh_old = make_point_mesh("OldEllipsoidPoints", len(parity_atoms))
 mesh_new = make_point_mesh("NewEllipsoidPoints", len(parity_atoms))
 old_add_ellipsoid_attributes(mesh_old, parity_atoms)
-CrystalViz._add_ellipsoid_attributes(mesh_new, parity_atoms)
+crystalviz._add_ellipsoid_attributes(mesh_new, parity_atoms)
 
 old_scales = read_vector_attribute(mesh_old.attributes["cgn_scale"], len(parity_atoms))
 new_scales = read_vector_attribute(mesh_new.attributes["cgn_scale"], len(parity_atoms))
@@ -269,13 +270,13 @@ stored_scales = read_vector_attribute(test_mesh.attributes["cgn_scale"], 8)
 direction = Vector((0.3, -0.8, 0.5))
 expected = old_orient(test_obj, view_direction=direction)
 write_scale(test_obj, stored_scales)
-CrystalViz._orient_ortep_openings(scene, view_direction=direction)
+crystalviz._orient_ortep_openings(scene, view_direction=direction)
 actual = read_vector_attribute(test_mesh.attributes["cgn_scale"], 8)
 error = float(np.max(np.abs(expected - actual)))
 check("view-direction orientation matches old loop", error < 1e-5, f"max_err={error:.2e}")
 
 again = actual.copy()
-CrystalViz._orient_ortep_openings(scene, view_direction=direction)
+crystalviz._orient_ortep_openings(scene, view_direction=direction)
 check(
     "repeated orientation is a no-op",
     np.array_equal(again, read_vector_attribute(test_mesh.attributes["cgn_scale"], 8)),
@@ -284,7 +285,7 @@ check(
 camera_position = Vector((-3.2, 4.1, 2.6))
 expected = old_orient(test_obj, camera_position=camera_position)
 write_scale(test_obj, stored_scales)
-CrystalViz._orient_ortep_openings(scene, camera_position=camera_position)
+crystalviz._orient_ortep_openings(scene, camera_position=camera_position)
 actual = read_vector_attribute(test_mesh.attributes["cgn_scale"], 8)
 error = float(np.max(np.abs(expected - actual)))
 check("camera-position orientation matches old loop", error < 1e-5, f"max_err={error:.2e}")
@@ -304,7 +305,7 @@ for obj in real_objects:
     before = read_vector_attribute(obj.data.attributes["cgn_scale"], count)
     expected = old_orient(obj, view_direction=direction)
     write_scale(obj, before)
-    CrystalViz._orient_ortep_openings(scene, view_direction=direction)
+    crystalviz._orient_ortep_openings(scene, view_direction=direction)
     after = read_vector_attribute(obj.data.attributes["cgn_scale"], count)
     real_error = max(real_error, float(np.max(np.abs(expected - after))))
 check(
@@ -317,12 +318,12 @@ check(
 print("\n=== ORTEP view timer gating ===")
 check(
     "timer runs in ELLIPSOID",
-    bpy.app.timers.is_registered(CrystalViz._update_ortep_view_orientation),
+    bpy.app.timers.is_registered(crystalviz._update_ortep_view_orientation),
 )
-result = CrystalViz._update_ortep_view_orientation()
+result = crystalviz._update_ortep_view_orientation()
 check(
     "callback returns the 0.25 s interval in ELLIPSOID",
-    result == CrystalViz._ORTEP_VIEW_TIMER_INTERVAL,
+    result == crystalviz._ORTEP_VIEW_TIMER_INTERVAL,
     f"result={result}",
 )
 
@@ -330,18 +331,18 @@ scene.cgn_model = "BALL_STICK"
 bpy.context.view_layer.update()
 check(
     "switching away from ELLIPSOID stops the timer",
-    not bpy.app.timers.is_registered(CrystalViz._update_ortep_view_orientation),
+    not bpy.app.timers.is_registered(crystalviz._update_ortep_view_orientation),
 )
 check(
     "callback returns None outside ELLIPSOID",
-    CrystalViz._update_ortep_view_orientation() is None,
+    crystalviz._update_ortep_view_orientation() is None,
 )
 
 scene.cgn_model = "ELLIPSOID"
 bpy.context.view_layer.update()
 check(
     "switching back to ELLIPSOID restarts the timer",
-    bpy.app.timers.is_registered(CrystalViz._update_ortep_view_orientation),
+    bpy.app.timers.is_registered(crystalviz._update_ortep_view_orientation),
 )
 
 # ---------------------------------------------------------------- speed
@@ -370,7 +371,7 @@ old_add_ellipsoid_attributes(old_mesh, speed_atoms)
 old_add_time = time.perf_counter() - t0
 new_mesh = make_point_mesh("NewSpeedPoints", count)
 t0 = time.perf_counter()
-CrystalViz._add_ellipsoid_attributes(new_mesh, speed_atoms)
+crystalviz._add_ellipsoid_attributes(new_mesh, speed_atoms)
 new_add_time = time.perf_counter() - t0
 print(
     f"  attributes n={count}: old={old_add_time * 1000:.1f} ms  "
@@ -407,7 +408,7 @@ speed_expected = old_orient(speed_obj, view_direction=direction)
 old_orient_time = time.perf_counter() - t0
 write_scale(speed_obj, speed_scales)
 t0 = time.perf_counter()
-CrystalViz._orient_ortep_openings(scene, view_direction=direction)
+crystalviz._orient_ortep_openings(scene, view_direction=direction)
 new_orient_time = time.perf_counter() - t0
 speed_actual = read_vector_attribute(speed_mesh.attributes["cgn_scale"], vertex_count)
 error = float(np.max(np.abs(speed_expected - speed_actual)))
@@ -423,10 +424,10 @@ check(
     f"{old_orient_time * 1000:.1f} -> {new_orient_time * 1000:.1f} ms",
 )
 
-CrystalViz.unregister()
+crystalviz.unregister()
 check(
     "unregister stops the timer",
-    not bpy.app.timers.is_registered(CrystalViz._update_ortep_view_orientation),
+    not bpy.app.timers.is_registered(crystalviz._update_ortep_view_orientation),
 )
 
 print()

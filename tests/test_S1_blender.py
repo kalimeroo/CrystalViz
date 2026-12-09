@@ -13,10 +13,11 @@ import sys
 import bpy
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
-import _env  # noqa: F401  (gemmi + add-on parent on sys.path)
-import CrystalViz
+import _env  # noqa: F401  (gemmi + repo root on sys.path)
 
-CrystalViz.register()
+import crystalviz
+
+crystalviz.register()
 
 CIF = _env.CIF_DIR
 scene = bpy.context.scene
@@ -50,7 +51,7 @@ check("grow adds atoms", cnt1 > cnt0, f"{cnt0}->{cnt1}")
 bpy.context.view_layer.update()
 check("atom objects present", sum(1 for o in root.objects if o.get("cgn_role") == "atoms") > 0)
 
-CrystalViz.unregister()
+crystalviz.unregister()
 print("\nTOTAL FAILURES:", len(FAILURES))
 print("RESULT:", "FAIL" if FAILURES else "ALL PASS")
 sys.exit(1 if FAILURES else 0)

@@ -17,6 +17,7 @@ from ..constants import (
     _NODE_GROUP_BONDS,
     _NODE_GROUP_DELOCALISED_DASH,
     _NODE_GROUP_HAPTIC,
+    _NODE_GROUP_INTERACTIONS,
     _POLY_EDGE_COLOR,
     _POLY_EDGE_THICKNESS,
     _POLY_FACE_ALPHA,
@@ -422,6 +423,7 @@ def _apply_quality_settings(scene):
             "Vertices",
             bond_res,
         ),
+        (_NODE_GROUP_INTERACTIONS, "GeometryNodeMeshCylinder", "Vertices", bond_res),
     ):
         node_group = bpy.data.node_groups.get(name)
         if node_group is None:

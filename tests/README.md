@@ -70,7 +70,7 @@ for a first run.
 
 ## Current status
 
-`pwsh tests/run_all.ps1` → 69/69 pass.
+`pwsh tests/run_all.ps1` → 72/72 pass.
 
 - `test_chemistry.py` covers the pure-Python perception module (`chemistry.py`,
   standard library only — it also runs under plain `python tests/test_chemistry.py`,
@@ -227,6 +227,38 @@ for a first run.
   doubles; that is a truncated lattice, not an exocyclic C=CH2, so it must not
   veto the ring. The last check keeps the exemption honest: `multiple_bonds.cif`
   still draws exactly one torus, its exocyclic C=O veto intact.
+
+- `test_interactions.py` is the bpy-free pure core for the non-covalent
+  overlay (`interactions.py`, standard library only; runs under plain
+  `python tests/test_interactions.py`). It pins the four detectors on synthetic
+  graphs: hydrogen bonds need a hydrogen-like donor within `_HBOND_H_MAX` of an
+  acceptor {N,O,F,S,Cl} at ≥ `_HBOND_ANGLE_MIN` (deuterium counts, a covalent
+  pair never does, results sort by distance); π-stacking needs ring centroids
+  3.0–3.9 Å apart with planes ≤ 30° apart — fused rings, same-connectivity-
+  component rings and disorder-component clashes never stack, antiparallel
+  planes still do, and results sort by distance; C–H···π needs a carbon
+  hydrogen within `_CH_PI_MAX` of a ring (a ring's own C–H is not a contact);
+  short contacts are vdW overlaps ≥ `_SHORT_CONTACT_OVERLAP` Å that exclude
+  covalent pairs and any H/D partner and sort by overlap. Ring geometry
+  (centroid, unit normal), cycle ordering, components, disorder clash and the
+  bucketed-neighbour search are pinned as helpers.
+
+- `test_interactions_ui.py` is the end-to-end headless counterpart: it imports
+  `Ferrocene.cif` with ChemDraw on and drives the drawing path on the *real*
+  drawn graph (the four detectors are rebound to deterministic records whose
+  keys come from the actual `_drawn_segments_for` endpoints, so the adapter
+  seam graph → detector → stored line → dash mesh is exercised without guesswork).
+  The master toggle draws the four dashed Geometry-Nodes objects with
+  `cgn_role == "interactions"`, one per kind, each a single edge whose stored
+  JSON line is the cart-space `[first, second, element_a, element_b]` quadruple,
+  and the dashed strokes never enter the bond spatial cache (the
+  `_drawn_segments_for` fingerprint is byte-identical with and without the
+  overlay). Per-kind toggles add/remove only their own object, a threshold
+  change re-runs detection (an empty detector takes its object down), the
+  style sliders rewrite only the modifier inputs (radius = 0.3·vdw scale, dash
+  length/gap × `_DISPLAY_SCALE`, the per-kind colour repaints its shared
+  material without a mesh rewrite), SPACE_FILLING clears bonds and dashes
+  together, and a restored detector redraws the set.
 
 - `test_gemmi_worker.py` (bpy-free, plain gemmi) pins the P1 site and ASU
   instance counts of the example CIFs, the grow shell, the ADP conversion, and

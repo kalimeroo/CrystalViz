@@ -392,6 +392,104 @@ class CGN_PT_bond_style(Panel):
                 )
 
 
+class CGN_PT_interactions(Panel):
+    bl_label = "Interactions"
+    bl_idname = "CGN_PT_interactions"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "CrystalViz"
+    bl_parent_id = "CGN_PT_panel"
+    bl_options = {"DEFAULT_CLOSED"}
+    bl_order = 7
+
+    @classmethod
+    def poll(cls, context):
+        return _active_root(context.scene) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        layout.prop(scene, "cgn_show_interactions", text="Draw Interactions")
+        if not scene.cgn_show_interactions:
+            return
+        hbond_box = layout.box()
+        hbond_box.label(text="Hydrogen Bonds")
+        hbond_box.prop(scene, "cgn_interactions_hbonds", text="Draw")
+        if scene.cgn_interactions_hbonds:
+            hbond_box.prop(scene, "cgn_interaction_hbond_color", text="Color")
+            hbond_box.prop(
+                scene,
+                "cgn_interaction_hbond_h_max",
+                text="H...A Max (Å)",
+                slider=True,
+            )
+            hbond_box.prop(
+                scene,
+                "cgn_interaction_hbond_angle_min",
+                text="D-H...A Min (°)",
+                slider=True,
+            )
+        stack_box = layout.box()
+        stack_box.label(text="Pi Stacking")
+        stack_box.prop(scene, "cgn_interactions_pi_stack", text="Draw")
+        if scene.cgn_interactions_pi_stack:
+            stack_box.prop(scene, "cgn_interaction_pi_stack_color", text="Color")
+            stack_box.prop(
+                scene,
+                "cgn_interaction_pi_stack_min",
+                text="Centroid Min (Å)",
+                slider=True,
+            )
+            stack_box.prop(
+                scene,
+                "cgn_interaction_pi_stack_max",
+                text="Centroid Max (Å)",
+                slider=True,
+            )
+            stack_box.prop(
+                scene,
+                "cgn_interaction_pi_stack_angle_max",
+                text="Plane Angle Max (°)",
+                slider=True,
+            )
+        ch_pi_box = layout.box()
+        ch_pi_box.label(text="C-H...Pi")
+        ch_pi_box.prop(scene, "cgn_interactions_ch_pi", text="Draw")
+        if scene.cgn_interactions_ch_pi:
+            ch_pi_box.prop(scene, "cgn_interaction_ch_pi_color", text="Color")
+            ch_pi_box.prop(
+                scene,
+                "cgn_interaction_ch_pi_max",
+                text="H...Centroid Max (Å)",
+                slider=True,
+            )
+        short_box = layout.box()
+        short_box.label(text="Short Contacts")
+        short_box.prop(scene, "cgn_interactions_short_contacts", text="Draw")
+        if scene.cgn_interactions_short_contacts:
+            short_box.prop(scene, "cgn_interaction_short_contact_color", text="Color")
+            short_box.prop(
+                scene,
+                "cgn_interaction_short_contact_overlap",
+                text="VdW Overlap Min (Å)",
+                slider=True,
+            )
+        layout.separator()
+        layout.prop(scene, "cgn_interaction_radius", text="Radius", slider=True)
+        layout.prop(
+            scene,
+            "cgn_interaction_dash_length",
+            text="Dash Length (Å)",
+            slider=True,
+        )
+        layout.prop(
+            scene,
+            "cgn_interaction_dash_gap",
+            text="Dash Gap (Å)",
+            slider=True,
+        )
+
+
 class CGN_PT_polyhedra(Panel):
     bl_label = "Polyhedra"
     bl_idname = "CGN_PT_polyhedra"
@@ -400,7 +498,7 @@ class CGN_PT_polyhedra(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 7
+    bl_order = 8
 
     @classmethod
     def poll(cls, context):
@@ -495,7 +593,7 @@ class CGN_PT_transform(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 8
+    bl_order = 9
 
     @classmethod
     def poll(cls, context):
@@ -539,7 +637,7 @@ class CGN_PT_quality(Panel):
     bl_category = "CrystalViz"
     bl_parent_id = "CGN_PT_panel"
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 9
+    bl_order = 10
 
     @classmethod
     def poll(cls, context):

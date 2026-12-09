@@ -28,6 +28,7 @@ from ..constants import (
     _HAPTIC_BOND_RADIUS_SCALE_DEFAULT,
     _HAPTIC_DASH_GAP,
     _HAPTIC_DASH_LENGTH,
+    _INTERACTION_ROLE,
     _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
     _NODE_GROUP_BONDS,
     _WIRE_RADIUS_DEFAULT,
@@ -79,13 +80,17 @@ def _clear_bonds(root):
 
     Fills display atoms only: the bonds derived from the previous atom set no
     longer describe the structure, so they are dropped instead of rebuilt.
+    The non-covalent interaction strokes ride the same remove-and-redraw path
+    (``_rebuild_interactions`` removes its own set again before drawing, but a
+    space-filling switch calls ``_clear_bonds`` directly and the dashes would
+    otherwise survive a full rebuild that returned before the hook).
     """
     global _BOND_SPATIAL_CACHE
     _BOND_SPATIAL_CACHE = None
     if root is None:
         return
     for obj in list(root.all_objects):
-        if obj.get("cgn_role") == "bonds":
+        if obj.get("cgn_role") in ("bonds", _INTERACTION_ROLE):
             _remove_object(obj)
 
 
@@ -989,6 +994,12 @@ def _bond_objects(root, atoms, pair_settings, start_index=0, append_only=False):
                         dash_length=_delocalised_dash_length(),
                         dash_gap=_delocalised_dash_gap(),
                     )
+    try:
+        from .interactions import _rebuild_interactions
+
+        _rebuild_interactions(scene, root, atoms, all_segments)
+    except Exception:
+        traceback.print_exc()
     root["cgn_bond_settings_signature"] = settings_signature
     if _BOND_SPATIAL_CACHE is not None and _BOND_SPATIAL_CACHE.get("root_id") == root_id:
         # Remember the cart-space segments this call left on screen so the next

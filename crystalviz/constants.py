@@ -208,6 +208,72 @@ _HAPTIC_BOND_COLOR_DEFAULT = (0.16, 0.16, 0.18, 1.0)
 _HAPTIC_BOND_RADIUS_SCALE_DEFAULT = 1.0
 
 
+# ---------------------------------------------------------------------------
+# Non-covalent interactions (v1.3.0): H-bonds, pi-stacking, C-H...pi and vdW
+# short contacts.
+# ---------------------------------------------------------------------------
+
+# Role tag of every interaction object, read by ``_clear_bonds`` (an
+# interaction rebuild goes through the same remove-and-redraw path).
+_INTERACTION_ROLE = "interactions"
+
+
+# Per-kind colour defaults (linear RGBA): hydrogen bonds blue/cyan, pi-stacking
+# red-orange, C-H...pi a distinct orange, van der Waals short contacts yellow.
+_INTERACTION_HBOND_COLOR = _cpk_color("0095FF")
+_INTERACTION_PI_COLOR = _cpk_color("FF4500")
+_INTERACTION_CH_PI_COLOR = _cpk_color("FF7F24")
+_INTERACTION_SHORT_COLOR = _cpk_color("FFD700")
+
+
+_INTERACTION_RADIUS_DEFAULT = 1.0
+
+
+# Detection thresholds (Angstrom / degrees).  The pure core
+# (``crystalviz/interactions.py``) carries the same defaults as its keyword
+# literals; the UI sliders start from these and the adapter passes the scene
+# values down explicitly.
+_INTERACTION_HBOND_H_MAX = 2.5
+
+_INTERACTION_HBOND_ANGLE_MIN = 120.0
+
+_INTERACTION_PI_STACK_MIN = 3.0
+
+_INTERACTION_PI_STACK_MAX = 3.9
+
+_INTERACTION_PI_STACK_ANGLE_MAX = 30.0
+
+_INTERACTION_CH_PI_MAX = 3.5
+
+_INTERACTION_SHORT_CONTACT_OVERLAP = 0.2
+
+
+# Dash pattern of the four interaction strokes, in Angstrom.  A dash run whose
+# length and gap are close halves a bond's tube into clear strokes -- distinct
+# from the dense hatch of a delocalised bond and the tight dots of a haptic
+# bond, so every interaction band reads at a glance.
+_INTERACTION_DASH_LENGTH = 0.30
+
+_INTERACTION_DASH_GAP = 0.25
+
+# UI bounds of the interaction dash sliders, in Angstrom.
+_INTERACTION_DASH_LENGTH_MIN = 0.05
+
+_INTERACTION_DASH_LENGTH_MAX = 1.0
+
+_INTERACTION_DASH_GAP_MIN = 0.05
+
+_INTERACTION_DASH_GAP_MAX = 1.5
+
+
+# Atom-count guard for the interaction pass: past this many displayed atoms the
+# detection (and the four Geometry-Nodes dash objects) is skipped, mirroring
+# ``_MAX_FILL_ATOMS``.  The detection only sees the drawn bond graph, so in
+# practice a packed supercell far larger than this still works -- the guard
+# bounds the pure core's grid pass.
+_MAX_INTERACTION_ATOMS = 50000
+
+
 _AROMATIC_TORUS_SIZE_DEFAULT = 0.55
 
 
@@ -309,6 +375,13 @@ _NODE_GROUP_HAPTIC = "CGN_GN_HapticDash"
 # resonance oxo group into the ChemDraw dash run (Dash Length / Dash Gap
 # mirror ``_CHEMDRAW_DASH_*`` in display units).
 _NODE_GROUP_DELOCALISED_DASH = "CGN_GN_DelocalisedDash"
+
+
+# Non-covalent interaction strokes: the haptic-dash graph twin that resamples
+# every stored interaction edge (D-H...A, ring centroid pair, H...centroid,
+# vdW contact) into a dashed cylinder run (Dash Length / Dash Gap mirror
+# ``_INTERACTION_DASH_*`` in display units).
+_NODE_GROUP_INTERACTIONS = "CGN_GN_Interactions"
 
 
 # Shading of the haptic dot fragments: the instanced dash cylinders pass

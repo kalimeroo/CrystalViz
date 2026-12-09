@@ -27,6 +27,24 @@ from ..constants import (
     _HAPTIC_DASH_LENGTH,
     _HAPTIC_DASH_LENGTH_MAX,
     _HAPTIC_DASH_LENGTH_MIN,
+    _INTERACTION_CH_PI_COLOR,
+    _INTERACTION_CH_PI_MAX,
+    _INTERACTION_DASH_GAP,
+    _INTERACTION_DASH_GAP_MAX,
+    _INTERACTION_DASH_GAP_MIN,
+    _INTERACTION_DASH_LENGTH,
+    _INTERACTION_DASH_LENGTH_MAX,
+    _INTERACTION_DASH_LENGTH_MIN,
+    _INTERACTION_HBOND_ANGLE_MIN,
+    _INTERACTION_HBOND_COLOR,
+    _INTERACTION_HBOND_H_MAX,
+    _INTERACTION_PI_COLOR,
+    _INTERACTION_PI_STACK_ANGLE_MAX,
+    _INTERACTION_PI_STACK_MAX,
+    _INTERACTION_PI_STACK_MIN,
+    _INTERACTION_RADIUS_DEFAULT,
+    _INTERACTION_SHORT_COLOR,
+    _INTERACTION_SHORT_CONTACT_OVERLAP,
     _MODEL_ITEMS,
     _MULTIPLE_BOND_RADIUS_SCALE_DEFAULT,
     _ORTEP_ELLIPSE_COLOR,
@@ -62,6 +80,7 @@ from ..structure.bond_style import (
     _update_multiple_bond_radius_scale,
 )
 from ..structure.bonds import _update_aromatic_torus_style, _update_haptic_bond_style
+from ..structure.interactions import _update_interaction_style, _update_interactions
 from ..structure.state import _invalidate_structure_cache
 from .ops import (
     CGN_OT_add_structure_root,
@@ -88,6 +107,7 @@ from .panel import (
     CGN_PT_bond_style,
     CGN_PT_build,
     CGN_PT_connectivity,
+    CGN_PT_interactions,
     CGN_PT_model_style,
     CGN_PT_panel,
     CGN_PT_polyhedra,
@@ -145,6 +165,7 @@ _CLASSES = (
     CGN_PT_build,
     CGN_PT_model_style,
     CGN_PT_bond_style,
+    CGN_PT_interactions,
     CGN_PT_polyhedra,
     CGN_PT_transform,
     CGN_PT_quality,
@@ -356,6 +377,169 @@ def register():
         precision=2,
         update=_update_haptic_bond_style,
     )
+    bpy.types.Scene.cgn_show_interactions = BoolProperty(
+        name="Interactions",
+        description=(
+            "Draw the non-covalent interaction strokes: hydrogen bonds, "
+            "pi-stacking, C-H...pi contacts and van der Waals short contacts"
+        ),
+        default=False,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interactions_hbonds = BoolProperty(
+        name="Hydrogen Bonds",
+        description="Draw D-H...A hydrogen bonds between drawn donor and acceptor atoms",
+        default=True,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interactions_pi_stack = BoolProperty(
+        name="Pi Stacking",
+        description="Draw dashed lines between stacked aromatic ring centroids",
+        default=True,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interactions_ch_pi = BoolProperty(
+        name="C-H...Pi",
+        description="Draw C-H...aromatic-ring contacts",
+        default=True,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interactions_short_contacts = BoolProperty(
+        name="Short Contacts",
+        description="Draw van der Waals short contacts between any two drawn atoms",
+        default=True,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interaction_hbond_color = FloatVectorProperty(
+        name="H-Bond Color",
+        description="Color of the hydrogen-bond dashes",
+        subtype="COLOR",
+        size=4,
+        min=0.0,
+        max=1.0,
+        default=_INTERACTION_HBOND_COLOR,
+        update=_update_interaction_style,
+    )
+    bpy.types.Scene.cgn_interaction_pi_stack_color = FloatVectorProperty(
+        name="Pi-Stacking Color",
+        description="Color of the pi-stacking dashes",
+        subtype="COLOR",
+        size=4,
+        min=0.0,
+        max=1.0,
+        default=_INTERACTION_PI_COLOR,
+        update=_update_interaction_style,
+    )
+    bpy.types.Scene.cgn_interaction_ch_pi_color = FloatVectorProperty(
+        name="C-H...Pi Color",
+        description="Color of the C-H...pi dashes",
+        subtype="COLOR",
+        size=4,
+        min=0.0,
+        max=1.0,
+        default=_INTERACTION_CH_PI_COLOR,
+        update=_update_interaction_style,
+    )
+    bpy.types.Scene.cgn_interaction_short_contact_color = FloatVectorProperty(
+        name="Short Contact Color",
+        description="Color of the van der Waals short-contact dashes",
+        subtype="COLOR",
+        size=4,
+        min=0.0,
+        max=1.0,
+        default=_INTERACTION_SHORT_COLOR,
+        update=_update_interaction_style,
+    )
+    bpy.types.Scene.cgn_interaction_hbond_h_max = FloatProperty(
+        name="H...A Max",
+        description="Maximum hydrogen-to-acceptor distance of a hydrogen bond, in Angstrom",
+        default=_INTERACTION_HBOND_H_MAX,
+        min=1.0,
+        max=4.0,
+        precision=2,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interaction_hbond_angle_min = FloatProperty(
+        name="D-H...A Min",
+        description="Minimum donor-hydrogen-acceptor angle of a hydrogen bond, in degrees",
+        default=_INTERACTION_HBOND_ANGLE_MIN,
+        min=90.0,
+        max=180.0,
+        precision=1,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interaction_pi_stack_min = FloatProperty(
+        name="Pi Centroid Min",
+        description="Minimum ring centroid distance of a pi-stacking contact, in Angstrom",
+        default=_INTERACTION_PI_STACK_MIN,
+        min=2.5,
+        max=5.0,
+        precision=2,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interaction_pi_stack_max = FloatProperty(
+        name="Pi Centroid Max",
+        description="Maximum ring centroid distance of a pi-stacking contact, in Angstrom",
+        default=_INTERACTION_PI_STACK_MAX,
+        min=2.5,
+        max=6.0,
+        precision=2,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interaction_pi_stack_angle_max = FloatProperty(
+        name="Pi Plane Angle Max",
+        description="Maximum angle between the ring planes of a pi-stacking contact, in degrees",
+        default=_INTERACTION_PI_STACK_ANGLE_MAX,
+        min=0.0,
+        max=60.0,
+        precision=1,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interaction_ch_pi_max = FloatProperty(
+        name="H...Pi Max",
+        description="Maximum hydrogen-to-ring-centroid distance of a C-H...pi contact, in Angstrom",
+        default=_INTERACTION_CH_PI_MAX,
+        min=1.5,
+        max=5.0,
+        precision=2,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interaction_short_contact_overlap = FloatProperty(
+        name="Short Contact Overlap",
+        description="Van der Waals overlap below which a short contact is drawn, in Angstrom",
+        default=_INTERACTION_SHORT_CONTACT_OVERLAP,
+        min=0.0,
+        max=1.0,
+        precision=2,
+        update=_update_interactions,
+    )
+    bpy.types.Scene.cgn_interaction_radius = FloatProperty(
+        name="Interaction Radius",
+        description="Scale the radius of the four interaction dashes",
+        default=_INTERACTION_RADIUS_DEFAULT,
+        min=0.1,
+        max=2.0,
+        precision=2,
+        update=_update_interaction_style,
+    )
+    bpy.types.Scene.cgn_interaction_dash_length = FloatProperty(
+        name="Interaction Dash Length",
+        description="Length of each dash of the interaction strokes, in Angstrom",
+        default=_INTERACTION_DASH_LENGTH,
+        min=_INTERACTION_DASH_LENGTH_MIN,
+        max=_INTERACTION_DASH_LENGTH_MAX,
+        precision=2,
+        update=_update_interaction_style,
+    )
+    bpy.types.Scene.cgn_interaction_dash_gap = FloatProperty(
+        name="Interaction Dash Gap",
+        description="Gap between the dashes of the interaction strokes, in Angstrom",
+        default=_INTERACTION_DASH_GAP,
+        min=_INTERACTION_DASH_GAP_MIN,
+        max=_INTERACTION_DASH_GAP_MAX,
+        precision=2,
+        update=_update_interaction_style,
+    )
     bpy.types.Scene.cgn_bond_color = FloatVectorProperty(
         name="Bond Color",
         description="Color for bonds when using the single-color style",
@@ -498,6 +682,27 @@ def unregister():
     del bpy.types.Scene.cgn_haptic_bonds
     del bpy.types.Scene.cgn_haptic_bond_color
     del bpy.types.Scene.cgn_haptic_bond_radius
+    del bpy.types.Scene.cgn_haptic_dash_length
+    del bpy.types.Scene.cgn_haptic_dash_gap
+    del bpy.types.Scene.cgn_show_interactions
+    del bpy.types.Scene.cgn_interactions_hbonds
+    del bpy.types.Scene.cgn_interactions_pi_stack
+    del bpy.types.Scene.cgn_interactions_ch_pi
+    del bpy.types.Scene.cgn_interactions_short_contacts
+    del bpy.types.Scene.cgn_interaction_hbond_color
+    del bpy.types.Scene.cgn_interaction_pi_stack_color
+    del bpy.types.Scene.cgn_interaction_ch_pi_color
+    del bpy.types.Scene.cgn_interaction_short_contact_color
+    del bpy.types.Scene.cgn_interaction_hbond_h_max
+    del bpy.types.Scene.cgn_interaction_hbond_angle_min
+    del bpy.types.Scene.cgn_interaction_pi_stack_min
+    del bpy.types.Scene.cgn_interaction_pi_stack_max
+    del bpy.types.Scene.cgn_interaction_pi_stack_angle_max
+    del bpy.types.Scene.cgn_interaction_ch_pi_max
+    del bpy.types.Scene.cgn_interaction_short_contact_overlap
+    del bpy.types.Scene.cgn_interaction_radius
+    del bpy.types.Scene.cgn_interaction_dash_length
+    del bpy.types.Scene.cgn_interaction_dash_gap
     del bpy.types.Scene.cgn_chemdraw
     del bpy.types.Scene.cgn_delocalised_bonds
     del bpy.types.Scene.cgn_bond_style

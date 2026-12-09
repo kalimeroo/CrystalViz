@@ -20,6 +20,7 @@ import ast
 import glob
 import importlib.util
 import os
+import re
 import sys
 import zipfile
 
@@ -201,7 +202,14 @@ for archive in zips:
     )
 
 # The fresh zip (same builder logic, current tree) must match the committed one.
-committed = os.path.join(_env.REPO_DIR, "dist", f"crystalviz-1.1.1-{agent.replace('-', '_')}.zip")
+# The version comes from the manifest template so a bump never hardcodes a
+# stale dist name here.
+manifest_version = re.search(
+    r'^version = "([^"]+)"', build_py._read_manifest_text(agent), re.M
+).group(1)
+committed = os.path.join(
+    _env.REPO_DIR, "dist", f"crystalviz-{manifest_version}-{agent.replace('-', '_')}.zip"
+)
 with zipfile.ZipFile(committed) as zf, zipfile.ZipFile(fresh_path) as zf2:
     left = set(zf.namelist())
     right = set(zf2.namelist())
